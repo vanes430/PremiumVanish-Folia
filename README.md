@@ -52,3 +52,10 @@ the PlayerInfo packet adapter, TargetGlows and VanishIndication stay
 dormant: the hiders by design choice (the Prevention hider via the Bukkit
 visibility API is the supported path), the latter two because PremiumVanish
 itself disables them on 1.19.3+.
+
+Tab-complete filtering also covers Paper's async completion events
+(`AsyncTabCompleteEvent`, Brigadier suggestions), so vanished names no
+longer leak through async suggestions. Push/collision disabling no longer
+registers a scoreboard team named "Vanished" (which broadcast the vanished
+roster in team packets); it uses `Player.setCollidable` instead, following
+AxVanish's approach.

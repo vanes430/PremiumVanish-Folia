@@ -1,0 +1,57 @@
+Subject: TeamMgr: replace the Vanished scoreboard team with Player.setCollidable
+
+DisablePush was implemented by registering a scoreboard team literally named "Vanished" on the target's scoreboard and adding the player's entry to it; that team and its entry list are broadcast to scoreboard viewers, leaking the vanished roster to anyone inspecting team packets. Following AxVanish's VanishStateManager pattern, setCantPush/setCanPush now call Player.setCollidable(false/true) on the target's entity scheduler instead (keeping the DisablePush config gate and method signatures). No scoreboard team is created anymore.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/scoreboard/TeamMgr.java b/de/myzelyam/premiumvanish/bukkit/scoreboard/TeamMgr.java
+--- a/de/myzelyam/premiumvanish/bukkit/scoreboard/TeamMgr.java
++++ b/de/myzelyam/premiumvanish/bukkit/scoreboard/TeamMgr.java
+@@ -1,41 +1,26 @@
+ package de.myzelyam.premiumvanish.bukkit.scoreboard;
+ 
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+-import de.myzelyam.premiumvanish.bukkit.utils.versionspecific.VersionNotSupportedException;
+ import org.bukkit.entity.Player;
+-import org.bukkit.scoreboard.Team;
+ 
+ public class TeamMgr {
+    private boolean enable;
+    private PremiumVanish plugin;
+ 
+-   public TeamMgr(PremiumVanish var1) {
+-      this.plugin = var1;
+-      this.enable = var1.settings.getBoolean("InvisibilityFeatures.DisablePush");
++   public TeamMgr(PremiumVanish plugin) {
++      this.plugin = plugin;
++      this.enable = plugin.settings.getBoolean("InvisibilityFeatures.DisablePush");
+    }
+ 
+-   public void setCantPush(Player var1) {
++   public void setCantPush(Player player) {
+       if (this.enable) {
+-         Team var2 = var1.getScoreboard().getTeam("Vanished");
+-         if (var2 == null) {
+-            var2 = var1.getScoreboard().registerNewTeam("Vanished");
+-         }
+-
+-         try {
+-            this.plugin.versionMgr.getVersionSpecificUtils().setNoPushForTeam(var2);
+-         } catch (VersionNotSupportedException var4) {
+-         }
+-
+-         var2.addEntry(var1.getName());
++         player.getScheduler().run(this.plugin, task -> player.setCollidable(false), null);
+       }
+    }
+ 
+-   public void setCanPush(Player var1) {
++   public void setCanPush(Player player) {
+       if (this.enable) {
+-         Team var2 = var1.getScoreboard().getTeam("Vanished");
+-         if (var2 != null) {
+-            var2.removeEntry(var1.getName());
+-         }
++         player.getScheduler().run(this.plugin, task -> player.setCollidable(true), null);
+       }
+    }
+ 

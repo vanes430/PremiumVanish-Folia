@@ -1,0 +1,121 @@
+Subject: TabCompleteListener: filter vanished names from Paper async completion events too
+
+The existing listener only handled the synchronous Bukkit TabCompleteEvent, so async completions (Paper AsyncTabCompleteEvent and Brigadier AsyncPlayerSendSuggestionsEvent, used by modern command systems) could still suggest vanished player names to viewers without see permission. Two added handlers reuse the same whitelist and hidden-name logic (extracted into isTabCompleteWhitelisted/hiddenPlayerNames helpers) for both async events; the synchronous handler is unchanged. No ProtocolLib involvement. SAFE: closes the async tab-complete name leak.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/listeners/TabCompleteListener.java b/de/myzelyam/premiumvanish/bukkit/listeners/TabCompleteListener.java
+--- a/de/myzelyam/premiumvanish/bukkit/listeners/TabCompleteListener.java
++++ b/de/myzelyam/premiumvanish/bukkit/listeners/TabCompleteListener.java
+@@ -2,6 +2,8 @@
+ 
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+ import java.util.Iterator;
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Locale;
+ import java.util.Objects;
+ import java.util.Set;
+@@ -12,6 +14,10 @@
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.Listener;
+ import org.bukkit.event.server.TabCompleteEvent;
++import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
++import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendSuggestionsEvent;
++import com.mojang.brigadier.suggestion.Suggestion;
++import com.mojang.brigadier.suggestion.Suggestions;
+ 
+ public class TabCompleteListener implements Listener {
+    private final PremiumVanish plugin;
+@@ -70,5 +76,92 @@
+             this.errorLogged = true;
+          }
+       }
++   }
++
++   private boolean isTabCompleteWhitelisted(String buffer) {
++      String lowerBuffer = buffer.toLowerCase(Locale.ROOT);
++      if (this.plugin.settings.get("CompatibilityOptions.TabCompleteWhitelist") == null
++         && lowerBuffer.matches("/(ps|plotsquared|p2|2|plotme|plot|p)\\s(visit|v|tp|teleport|goto|warp).*")) {
++         return true;
++      }
++
++      for (String pattern : this.plugin.settings.getStringList("CompatibilityOptions.TabCompleteWhitelist")) {
++         if (lowerBuffer.matches(pattern)) {
++            return true;
++         }
++      }
++
++      return false;
++   }
++
++   private Set<String> hiddenPlayerNames(Player sender) {
++      return this.plugin.vanishStateMgr
++         .getOnlineVanishedPlayers()
++         .stream()
++         .<Player>map(Bukkit::getPlayer)
++         .filter(Objects::nonNull)
++         .filter(vanished -> !this.plugin.canSee(sender, vanished) && !this.plugin.visibilityChanger.getHider().getShowInTab(vanished))
++         .map(HumanEntity::getName)
++         .map(name -> name.toLowerCase(Locale.ENGLISH))
++         .collect(Collectors.toSet());
++   }
++
++   @EventHandler
++   public void onAsyncTabComplete(AsyncTabCompleteEvent event) {
++      try {
++         if (!(event.getSender() instanceof Player player)) {
++            return;
++         }
++
++         if (this.isTabCompleteWhitelisted(event.getBuffer())) {
++            return;
++         }
++
++         Set<String> hiddenNames = this.hiddenPlayerNames(player);
++         event.getCompletions().removeIf(completion -> hiddenNames.contains(completion.toLowerCase(Locale.ENGLISH)));
++      } catch (UnsupportedOperationException ex) {
++         if (!this.errorLogged) {
++            this.plugin.getLogger().warning("Unsupported operation while trying to modify tab complete packet");
++            this.errorLogged = true;
++         }
++      } catch (Exception ex) {
++         if (!this.errorLogged) {
++            this.plugin.logException(ex);
++            this.errorLogged = true;
++         }
++      }
++   }
++
++   @EventHandler
++   public void onAsyncPlayerSendSuggestions(AsyncPlayerSendSuggestionsEvent event) {
++      try {
++         if (this.isTabCompleteWhitelisted(event.getBuffer())) {
++            return;
++         }
++
++         Set<String> hiddenNames = this.hiddenPlayerNames(event.getPlayer());
++         Suggestions suggestions = event.getSuggestions();
++         List<Suggestion> filteredSuggestions = new ArrayList<>();
++
++         for (Suggestion suggestion : suggestions.getList()) {
++            if (!hiddenNames.contains(suggestion.getText().toLowerCase(Locale.ENGLISH))) {
++               filteredSuggestions.add(suggestion);
++            }
++         }
++
++         if (filteredSuggestions.size() != suggestions.getList().size()) {
++            event.setSuggestions(new Suggestions(suggestions.getRange(), filteredSuggestions));
++         }
++      } catch (UnsupportedOperationException ex) {
++         if (!this.errorLogged) {
++            this.plugin.getLogger().warning("Unsupported operation while trying to modify tab complete packet");
++            this.errorLogged = true;
++         }
++      } catch (Exception ex) {
++         if (!this.errorLogged) {
++            this.plugin.logException(ex);
++            this.errorLogged = true;
++         }
++      }
+    }
+ }

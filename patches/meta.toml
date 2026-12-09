@@ -104,6 +104,12 @@ body = """
 Post-quit cleanup ran through BukkitRunnable (throws on Folia). The showInTab reset and vanish-player removal (both global state, player already gone) now run on Bukkit.getGlobalRegionScheduler().runDelayed with the original 5-tick delay; the player-count refresh uses Bukkit.getAsyncScheduler().runNow. Renamed var5/var7/var8 in execute(). MIGRATE: sync delays -> global region scheduler.
 """
 
+[entries."de/myzelyam/premiumvanish/bukkit/listeners/TabCompleteListener.java"]
+subject = "TabCompleteListener: filter vanished names from Paper async completion events too"
+body = """
+The existing listener only handled the synchronous Bukkit TabCompleteEvent, so async completions (Paper AsyncTabCompleteEvent and Brigadier AsyncPlayerSendSuggestionsEvent, used by modern command systems) could still suggest vanished player names to viewers without see permission. Two added handlers reuse the same whitelist and hidden-name logic (extracted into isTabCompleteWhitelisted/hiddenPlayerNames helpers) for both async events; the synchronous handler is unchanged. No ProtocolLib involvement. SAFE: closes the async tab-complete name leak.
+"""
+
 [entries."de/myzelyam/premiumvanish/bukkit/listeners/WorldChangeListener.java"]
 subject = "WorldChangeListener: reappear/gamemode reapply to player entity scheduler"
 body = """
@@ -120,6 +126,12 @@ BukkitRunnable async timer + sync notify throw on Folia. The version fetch now r
 subject = "VersionChecker: gist check timer to AsyncScheduler"
 body = """
 The repeating gist version check used BukkitRunnable.runTaskTimerAsynchronously (throws on Folia). It now runs on Bukkit.getAsyncScheduler().runAtFixedRate (4800 ticks = 240000 ms); body preserved verbatim. MIGRATE: async timer.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/scoreboard/TeamMgr.java"]
+subject = "TeamMgr: replace the Vanished scoreboard team with Player.setCollidable"
+body = """
+DisablePush was implemented by registering a scoreboard team literally named "Vanished" on the target's scoreboard and adding the player's entry to it; that team and its entry list are broadcast to scoreboard viewers, leaking the vanished roster to anyone inspecting team packets. Following AxVanish's VanishStateManager pattern, setCantPush/setCanPush now call Player.setCollidable(false/true) on the target's entity scheduler instead (keeping the DisablePush config gate and method signatures). No scoreboard team is created anymore.
 """
 
 [entries."de/myzelyam/premiumvanish/bukkit/scoreboard/VanishScoreboard.java"]
