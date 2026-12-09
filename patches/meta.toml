@@ -16,6 +16,8 @@ runTaskTimerAsynchronously throws on Folia. The MySQL player-count refresh timer
 subject = "PremiumVanish: async scheduling via AsyncScheduler; onDisable cancels tracked Folia tasks"
 body = """
 Bukkit.getScheduler() throws on Folia. scheduleAsync now uses Bukkit.getAsyncScheduler().runNow. onDisable additionally cancels the tracked repeating Folia tasks (actionbar, command re-register, anti-spam, storage timer) so soft reloads via the Reload subcommand do not duplicate timers, since Folia has no bulk cancelTasks. MIGRATE: BukkitScheduler -> AsyncScheduler/GlobalRegion/Entity schedulers at call sites.
+
+PacketEvents support: usePacketEvents is detected via isPluginEnabled("packetevents") and gates the PacketEvents-based features (HiddenCoordinates, silent-chest lid suppression). Server-list ping now registers the Paper event listener unconditionally (its handler self-checks the config toggles), replacing the ProtocolLib-gated AdditionalPacketAdapterRegistry registration; the ProtocolLib PlayerInfo adapter registration is dropped with it.
 """
 
 [entries."de/myzelyam/premiumvanish/bukkit/commands/FlexibleCommand.java"]
@@ -36,10 +38,40 @@ body = """
 Feature.delay used Bukkit.getScheduler().runTaskLater, which throws on Folia. It now schedules on Bukkit.getGlobalRegionScheduler().runDelayed with the minimum 1-tick delay. Renamed var1 to task in delay(). Only dormant (ProtocolLib-gated) callers used this helper on this server. MIGRATE: sync delay -> global region scheduler.
 """
 
+[entries."de/myzelyam/premiumvanish/bukkit/features/FeatureMgr.java"]
+subject = "FeatureMgr: HiddenCoordinates gated on PacketEvents; HideAdvancements ungated"
+body = """
+TargetGlows and VanishIndication remain ProtocolLib-gated (both also self-disable on 1.19.3+, so they stay dormant). HiddenCoordinates now requires PacketEvents instead of ProtocolLib, and HideAdvancementsAndSleepCount is no longer PL-gated because its Paper event path works standalone (its packet registration stays PL-gated inside onEnable). Renamed locals in enableFeatures to meaningful names.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/features/HiddenCoordinates.java"]
+subject = "HiddenCoordinates: reduced-debug-info packet via PacketEvents EntityStatus"
+body = """
+ProtocolLib PacketContainer(ENTITY_STATUS) replaced 1:1 with PacketEvents WrapperPlayServerEntityStatus sent via getPlayerManager().sendPacket (same entity id and status bytes 22/23). Error warning text updated to PacketEvents. No other behavior change.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/features/HideAdvancementsAndSleepCount.java"]
+subject = "HideAdvancementsAndSleepCount: ProtocolLib registration gated on useProtocolLib"
+body = """
+With the FeatureMgr gate opened for the Paper path, the legacy ProtocolLib packet registration must not run when ProtocolLib is absent (NoClassDefFoundError would escape the feature loop). The legacy ProtocolLib packet registration block is removed entirely (ProtocolLib is not installed on this server and must not be re-added); advancement hiding runs through the PaperAdvancementListener registration only. Sleep-count packet rewriting was part of the removed packet path and stays unavailable.
+"""
+
 [entries."de/myzelyam/premiumvanish/bukkit/features/NightVision.java"]
 subject = "NightVision: repeating task to global timer with per-player entity hops"
 body = """
 scheduleSyncRepeatingTask throws on Folia and its return was discarded, leaking on reload. The 2400-tick refresh now runs on Bukkit.getGlobalRegionScheduler().runAtFixedRate, stored in nightVisionTask (cancelled in onDisable), and each refresh hops to the affected player's entity scheduler before applying/removing the potion effect. Renamed loop vars (playerId/player) in run(). MIGRATE: sync repeating -> global + entity hops.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/features/SilentOpenChest.java"]
+subject = "SilentOpenChest: packet adapters now gated on PacketEvents"
+body = """
+The adapters were previously constructed only pre-1.19.3 with ProtocolLib, so they never ran on modern versions. The gate is now simply usePacketEvents, matching the rewritten PacketEvents adapters. The adapters instance is stored and unregistered (PacketEvents listener + Bukkit handlers) in onDisable so soft reloads do not accumulate listeners.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/features/SilentOpenChestPacketAdapters.java"]
+subject = "SilentOpenChestPacketAdapters: rewritten on PacketEvents (BlockAction lid suppression)"
+body = """
+Full rewrite following the AxVanish SilentOpenCapability pattern: a PacketEvents listener cancels clientbound block-action packets (chest lid animation) at silently opened container positions tracked via inventory open/close events. The old ABILITIES/ENTITY_METADATA self-suppression and PlayerInfo gamemode rewrite were pre-1.19.3-only paths (never constructed on modern versions) and are not restored. unregisterPacketListener removes both the PacketEvents listener and the Bukkit inventory listeners on feature disable.
 """
 
 [entries."de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java"]
@@ -130,5 +162,11 @@ Nested BukkitRunnables throw on Folia. The vanished-player collection now runs o
 subject = "PlayerHider: quit-cleanup delay to GlobalRegionScheduler"
 body = """
 The quit cleanup used Bukkit.getScheduler().runTaskLater (throws on Folia). It now runs on Bukkit.getGlobalRegionScheduler().runDelayed with the original 1-tick delay; the cleanup only touches the concurrent hidden-from maps, so global scheduling is safe. Wrapper line only; body preserved verbatim. MIGRATE: sync delay -> global region scheduler.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/visibility/hiders/PreventionHider.java"]
+subject = "PreventionHider: setVisibleByDefault synced on target entity scheduler"
+body = """
+Adopted from AxVanish's VanishStateManager: when the hidden state flips, the target's visible-by-default flag is updated on the target's own entity scheduler, so players joining afterwards inherit the correct visibility without relying solely on the join-time re-hide loop. Renamed setHidden params to target/viewer/hidden/showInTab.
 """
 

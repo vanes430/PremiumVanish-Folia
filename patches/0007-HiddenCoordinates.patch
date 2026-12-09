@@ -1,0 +1,49 @@
+Subject: HiddenCoordinates: reduced-debug-info packet via PacketEvents EntityStatus
+
+ProtocolLib PacketContainer(ENTITY_STATUS) replaced 1:1 with PacketEvents WrapperPlayServerEntityStatus sent via getPlayerManager().sendPacket (same entity id and status bytes 22/23). Error warning text updated to PacketEvents. No other behavior change.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/HiddenCoordinates.java b/de/myzelyam/premiumvanish/bukkit/features/HiddenCoordinates.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/HiddenCoordinates.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/HiddenCoordinates.java
+@@ -1,11 +1,10 @@
+ package de.myzelyam.premiumvanish.bukkit.features;
+ 
+-import com.comphenix.protocol.ProtocolLibrary;
+-import com.comphenix.protocol.PacketType.Play.Server;
+-import com.comphenix.protocol.events.PacketContainer;
+ import de.myzelyam.api.vanish.PlayerHideEvent;
+ import de.myzelyam.api.vanish.PlayerShowEvent;
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
++import com.github.retrooper.packetevents.PacketEvents;
++import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityStatus;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.EventPriority;
+@@ -68,19 +67,18 @@
+       }
+    }
+ 
+-   private void setReducedDebugInfo(Player var1, boolean var2) {
++   private void setReducedDebugInfo(Player player, boolean enabled) {
+       try {
+-         PacketContainer var3 = new PacketContainer(Server.ENTITY_STATUS);
+-         var3.getBytes().write(0, (byte)(var2 ? 22 : 23));
+-         var3.getIntegers().write(0, var1.getEntityId());
+-         ProtocolLibrary.getProtocolManager().sendServerPacket(var1, var3);
+-      } catch (Exception | NoClassDefFoundError var4) {
++         PacketEvents.getAPI()
++            .getPlayerManager()
++            .sendPacket(player, new WrapperPlayServerEntityStatus(player.getEntityId(), (byte) (enabled ? 22 : 23)));
++      } catch (Exception | NoClassDefFoundError ex) {
+          if (!this.suppressErrors) {
+-            this.plugin.logException(var4);
++            this.plugin.logException(ex);
+             this.plugin
+                .getLogger()
+                .warning(
+-                  "IMPORTANT: Please make sure that you are using the latest dev-build of ProtocolLib and that your server is up-to-date! This error likely happened inside of ProtocolLib code which is out of PremiumVanish's control. It's part of an optional feature module and can be removed safely by disabling HiddenCoordinates in the config file. Please report this error if you can reproduce it on an up-to-date server with only latest ProtocolLib and latest PV installed."
++                  "IMPORTANT: Please make sure that PacketEvents is installed and up to date on your server! This error likely happened inside of PacketEvents code which is out of PremiumVanish's control. It's part of an optional feature module and can be removed safely by disabling HiddenCoordinates in the config file. Please report this error if you can reproduce it on an up-to-date server with only latest PacketEvents and latest PV installed."
+                );
+             this.suppressErrors = true;
+          }

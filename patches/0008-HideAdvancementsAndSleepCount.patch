@@ -1,0 +1,116 @@
+Subject: HideAdvancementsAndSleepCount: ProtocolLib registration gated on useProtocolLib
+
+With the FeatureMgr gate opened for the Paper path, the legacy ProtocolLib packet registration must not run when ProtocolLib is absent (NoClassDefFoundError would escape the feature loop). The legacy ProtocolLib packet registration block is removed entirely (ProtocolLib is not installed on this server and must not be re-added); advancement hiding runs through the PaperAdvancementListener registration only. Sleep-count packet rewriting was part of the removed packet path and stays unavailable.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/HideAdvancementsAndSleepCount.java b/de/myzelyam/premiumvanish/bukkit/features/HideAdvancementsAndSleepCount.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/HideAdvancementsAndSleepCount.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/HideAdvancementsAndSleepCount.java
+@@ -1,13 +1,5 @@
+ package de.myzelyam.premiumvanish.bukkit.features;
+ 
+-import com.comphenix.protocol.PacketType;
+-import com.comphenix.protocol.ProtocolLibrary;
+-import com.comphenix.protocol.PacketType.Play.Server;
+-import com.comphenix.protocol.events.ListenerPriority;
+-import com.comphenix.protocol.events.PacketAdapter;
+-import com.comphenix.protocol.events.PacketContainer;
+-import com.comphenix.protocol.events.PacketEvent;
+-import com.comphenix.protocol.wrappers.WrappedChatComponent;
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+ import java.util.UUID;
+ import java.util.logging.Level;
+@@ -34,92 +26,9 @@
+             this.plugin.getLogger().log(Level.INFO, "Hooked into PaperSpigot for advancement interception");
+             this.plugin.getServer().getPluginManager().registerEvents(new PaperAdvancementListener(this.plugin), this.plugin);
+             this.hookedIntoPaper = true;
+-         } catch (ClassNotFoundException var2) {
++         } catch (ClassNotFoundException ignored) {
+          }
+       }
+-
+-      PacketType var1;
+-      if (this.isOneDot19OrHigher) {
+-         var1 = Server.SYSTEM_CHAT;
+-      } else {
+-         var1 = Server.CHAT;
+-      }
+-
+-      ProtocolLibrary.getProtocolManager()
+-         .addPacketListener(
+-            new PacketAdapter(this.plugin, ListenerPriority.NORMAL, var1) {
+-               public void onPacketSending(PacketEvent var1) {
+-                  try {
+-                     PacketContainer var2 = var1.getPacket();
+-                     String var3;
+-                     if (HideAdvancementsAndSleepCount.this.isOneDot19OrHigher) {
+-                        var3 = (String)var2.getStrings().read(0);
+-                     } else {
+-                        WrappedChatComponent var4 = (WrappedChatComponent)var2.getChatComponents().read(0);
+-
+-                        try {
+-                           var3 = var4.getJson();
+-                        } catch (NullPointerException var8) {
+-                           return;
+-                        }
+-                     }
+-
+-                     if (var3 == null) {
+-                        return;
+-                     }
+-
+-                     if (var3.contains("\":\"chat.type.advancement.")
+-                        && HideAdvancementsAndSleepCount.this.plugin.settings.getBoolean("InvisibilityFeatures.HideAdvancements", true)) {
+-                        Pattern var12 = Pattern.compile("\"insertion\":\"([\\w_]+)\"");
+-                        Matcher var14 = var12.matcher(var3);
+-                        if (var14.find()) {
+-                           String var15 = var14.group(1);
+-                           Player var16 = Bukkit.getPlayerExact(var15);
+-                           if (var16 != null && !HideAdvancementsAndSleepCount.this.plugin.canSee(var1.getPlayer(), var16)) {
+-                              var1.setCancelled(true);
+-                           }
+-                        }
+-                     } else if (var3.contains("\":\"sleep.players_sleeping")
+-                        && HideAdvancementsAndSleepCount.this.plugin.settings.getBoolean("InvisibilityFeatures.SetSleepingIgnored", true)) {
+-                        int var11 = Bukkit.getOnlinePlayers().size();
+-
+-                        for (UUID var6 : HideAdvancementsAndSleepCount.this.plugin.vanishStateMgr.getOnlineVanishedPlayers()) {
+-                           Player var7 = Bukkit.getPlayer(var6);
+-                           if (var7 != null
+-                              && !HideAdvancementsAndSleepCount.this.plugin.visibilityChanger.getHider().getShowInTab(var6)
+-                              && !HideAdvancementsAndSleepCount.this.plugin.canSee(var1.getPlayer(), var7)) {
+-                              var11--;
+-                           }
+-                        }
+-
+-                        var3 = var3.replace(Bukkit.getOnlinePlayers().size() + "", var11 + "");
+-                        if (HideAdvancementsAndSleepCount.this.isOneDot19OrHigher) {
+-                           var2.getStrings().write(0, var3);
+-                        } else {
+-                           WrappedChatComponent var13 = (WrappedChatComponent)var2.getChatComponents().read(0);
+-                           var13.setJson(var3);
+-                           var2.getChatComponents().write(0, var13);
+-                        }
+-                     }
+-                  } catch (Exception var9) {
+-                     if (!HideAdvancementsAndSleepCount.this.suppressErrors) {
+-                        if (!HideAdvancementsAndSleepCount.this.hookedIntoPaper
+-                           && HideAdvancementsAndSleepCount.this.plugin.settings.getBoolean("InvisibilityFeatures.HideAdvancements", true)) {
+-                           this.plugin
+-                              .getLogger()
+-                              .warning(
+-                                 "Packet-based advancement interception is not supported on your server version, it is recommended to use PaperSpigot for API-based interception. ("
+-                                    + var9.getMessage()
+-                                    + ")"
+-                              );
+-                        }
+-
+-                        HideAdvancementsAndSleepCount.this.suppressErrors = true;
+-                     }
+-                  }
+-               }
+-            }
+-         );
+    }
+ 
+    @Override

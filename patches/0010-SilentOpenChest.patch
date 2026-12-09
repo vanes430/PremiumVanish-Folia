@@ -1,0 +1,38 @@
+Subject: SilentOpenChest: packet adapters now gated on PacketEvents
+
+The adapters were previously constructed only pre-1.19.3 with ProtocolLib, so they never ran on modern versions. The gate is now simply usePacketEvents, matching the rewritten PacketEvents adapters. The adapters instance is stored and unregistered (PacketEvents listener + Bukkit handlers) in onDisable so soft reloads do not accumulate listeners.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChest.java b/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChest.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChest.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChest.java
+@@ -33,6 +33,7 @@
+ 
+ public class SilentOpenChest extends Feature {
+    private final Map<Player, SilentOpenChest.StateInfo> playerStateInfoMap = new ConcurrentHashMap<>();
++   private SilentOpenChestPacketAdapters packetAdapters;
+    private final Collection<Material> additionalChestMaterials = new ArrayList<>();
+ 
+    public SilentOpenChest(PremiumVanish var1) {
+@@ -82,6 +83,10 @@
+ 
+    @Override
+    public void onDisable() {
++      if (this.packetAdapters != null) {
++         this.packetAdapters.unregisterPacketListener();
++      }
++
+       for (Player var2 : this.playerStateInfoMap.keySet()) {
+          SilentOpenChest.StateInfo var3 = this.playerStateInfoMap.remove(var2);
+          if (var3 != null) {
+@@ -248,8 +253,8 @@
+ 
+    @Override
+    public void onEnable() {
+-      if (!this.plugin.versionMgr.is_1_19_3_OrHigher() && this.plugin.useProtocolLib) {
+-         new SilentOpenChestPacketAdapters(this);
++      if (this.plugin.usePacketEvents) {
++         this.packetAdapters = new SilentOpenChestPacketAdapters(this);
+       }
+    }
+ 

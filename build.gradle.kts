@@ -49,6 +49,11 @@ dependencies {
     // MVdW PlaceholderAPI stub (compile-only, never packaged — see tools/stub-src)
     compileOnly(files("libs/stubs/mvdw-placeholderapi-stub.jar"))
 
+    // PacketEvents API (compile-only, vendored official 2.14.0 jar matching
+    // the server runtime; never packaged — runtime provider is the
+    // PacketEvents plugin itself)
+    compileOnly(files("libs/packetevents/packetevents-spigot-2.14.0.jar"))
+
     // Original PremiumVanish jar (local, proprietary — internal classes we reference)
     compileOnly(files(originalJar))
 }

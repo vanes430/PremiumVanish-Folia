@@ -1,0 +1,31 @@
+Subject: PreventionHider: setVisibleByDefault synced on target entity scheduler
+
+Adopted from AxVanish's VanishStateManager: when the hidden state flips, the target's visible-by-default flag is updated on the target's own entity scheduler, so players joining afterwards inherit the correct visibility without relying solely on the join-time re-hide loop. Renamed setHidden params to target/viewer/hidden/showInTab.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PreventionHider.java b/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PreventionHider.java
+--- a/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PreventionHider.java
++++ b/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PreventionHider.java
+@@ -15,15 +15,17 @@
+    }
+ 
+    @Override
+-   public boolean setHidden(Player var1, Player var2, boolean var3, boolean var4) {
+-      if (!super.setHidden(var1, var2, var3, var4) && !BukkitPlayerHidingUtil.isNewPlayerHidingAPIActivated(this.plugin)) {
++   public boolean setHidden(Player target, Player viewer, boolean hidden, boolean showInTab) {
++      if (!super.setHidden(target, viewer, hidden, showInTab) && !BukkitPlayerHidingUtil.isNewPlayerHidingAPIActivated(this.plugin)) {
+          return false;
+       }
+ 
+-      if (var3) {
+-         BukkitPlayerHidingUtil.hidePlayer(var1, var2, this.plugin);
++      target.getScheduler().run(this.plugin, task -> target.setVisibleByDefault(!hidden), null);
++
++      if (hidden) {
++         BukkitPlayerHidingUtil.hidePlayer(target, viewer, this.plugin);
+       } else {
+-         BukkitPlayerHidingUtil.showPlayer(var1, var2, this.plugin);
++         BukkitPlayerHidingUtil.showPlayer(target, viewer, this.plugin);
+       }
+ 
+       return true;

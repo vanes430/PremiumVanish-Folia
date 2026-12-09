@@ -1,0 +1,182 @@
+Subject: SilentOpenChestPacketAdapters: rewritten on PacketEvents (BlockAction lid suppression)
+
+Full rewrite following the AxVanish SilentOpenCapability pattern: a PacketEvents listener cancels clientbound block-action packets (chest lid animation) at silently opened container positions tracked via inventory open/close events. The old ABILITIES/ENTITY_METADATA self-suppression and PlayerInfo gamemode rewrite were pre-1.19.3-only paths (never constructed on modern versions) and are not restored. unregisterPacketListener removes both the PacketEvents listener and the Bukkit inventory listeners on feature disable.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChestPacketAdapters.java b/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChestPacketAdapters.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChestPacketAdapters.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/SilentOpenChestPacketAdapters.java
+@@ -1,118 +1,75 @@
+ package de.myzelyam.premiumvanish.bukkit.features;
+ 
+-import com.comphenix.protocol.ProtocolLibrary;
+-import com.comphenix.protocol.PacketType.Play.Server;
+-import com.comphenix.protocol.events.ListenerPriority;
+-import com.comphenix.protocol.events.PacketAdapter;
+-import com.comphenix.protocol.events.PacketEvent;
+-import com.comphenix.protocol.wrappers.PlayerInfoData;
+-import com.comphenix.protocol.wrappers.EnumWrappers.NativeGameMode;
+-import com.comphenix.protocol.wrappers.EnumWrappers.PlayerInfoAction;
+-import com.google.common.collect.ImmutableList;
+-import com.google.common.collect.UnmodifiableIterator;
+-import de.myzelyam.premiumvanish.bukkit.visibility.hiders.PlayerInfoPacketEvent;
+-import java.util.List;
++import com.github.retrooper.packetevents.PacketEvents;
++import com.github.retrooper.packetevents.event.PacketListenerAbstract;
++import com.github.retrooper.packetevents.event.PacketListenerCommon;
++import com.github.retrooper.packetevents.event.PacketSendEvent;
++import com.github.retrooper.packetevents.protocol.packettype.PacketType;
++import com.github.retrooper.packetevents.util.Vector3i;
++import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockAction;
++import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
++import org.bukkit.Location;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.EventPriority;
++import org.bukkit.event.HandlerList;
+ import org.bukkit.event.Listener;
++import org.bukkit.event.inventory.InventoryCloseEvent;
++import org.bukkit.event.inventory.InventoryOpenEvent;
+ 
++/**
++ * PacketEvents replacement for the ProtocolLib adapters. Suppresses the
++ * clientbound block-event (chest lid animation) packet at silently opened
++ * container positions for every recipient, following the same pattern as
++ * AxVanish's SilentOpenCapability (single packet type, position set).
++ * The old ABILITIES/ENTITY_METADATA self-suppression and PlayerInfo
++ * gamemode rewrite were pre-1.19.3-only paths (never constructed on
++ * modern versions) and are not restored.
++ */
+ public class SilentOpenChestPacketAdapters implements Listener {
+    private final SilentOpenChest silentOpenChest;
+-   private boolean suppressErrors = false;
++   private final Set<Vector3i> silentPositions = ConcurrentHashMap.newKeySet();
++   private final PacketListenerCommon packetListener;
+ 
+-   public SilentOpenChestPacketAdapters(SilentOpenChest var1) {
+-      this.silentOpenChest = var1;
+-      var1.plugin.getServer().getPluginManager().registerEvents(this, var1.plugin);
+-      ProtocolLibrary.getProtocolManager().addPacketListener(new PacketAdapter(var1.plugin, ListenerPriority.LOW, Server.ABILITIES, Server.ENTITY_METADATA) {
+-         public void onPacketSending(PacketEvent var1) {
+-            SilentOpenChestPacketAdapters.this.onPacketSendingOthers(var1);
+-         }
+-      });
+-   }
+-
+-   @EventHandler(priority = EventPriority.LOW)
+-   public void onPlayerInfoPacket(PlayerInfoPacketEvent var1) {
+-      try {
+-         List var2 = var1.getInfoDataList();
+-         Player var3 = var1.getPlayer();
+-         UnmodifiableIterator var4 = ImmutableList.copyOf(var2).iterator();
+-
+-         while (var4.hasNext()) {
+-            PlayerInfoData var5 = (PlayerInfoData)var4.next();
+-            if (!this.silentOpenChest.plugin.visibilityChanger.getHider().isHidden(var5.getProfile().getUUID(), var3)
+-               && this.silentOpenChest.plugin.vanishStateMgr.isOnlineVanished(var5.getProfile().getUUID())
+-               && var5.getGameMode() == NativeGameMode.SPECTATOR
+-               && this.silentOpenChest.hasSilentlyOpenedChest(var5.getProfile().getUUID())
+-               && var1.getPlayerInfoAction() == PlayerInfoAction.UPDATE_GAME_MODE) {
+-               int var6;
+-               try {
+-                  var6 = var5.getLatency();
+-               } catch (NoSuchMethodError var8) {
+-                  var6 = 21;
+-               }
+-
+-               PlayerInfoData var7;
+-               if (this.silentOpenChest.plugin.versionMgr.isOneDotXOrHigher(19)) {
+-                  var7 = new PlayerInfoData(var5.getProfile(), var6, NativeGameMode.SURVIVAL, var5.getDisplayName(), var5.getProfileKeyData());
+-               } else {
+-                  var7 = new PlayerInfoData(var5.getProfile(), var6, NativeGameMode.SURVIVAL, var5.getDisplayName());
++   public SilentOpenChestPacketAdapters(SilentOpenChest silentOpenChest) {
++      this.silentOpenChest = silentOpenChest;
++      silentOpenChest.plugin.getServer().getPluginManager().registerEvents(this, silentOpenChest.plugin);
++      this.packetListener = PacketEvents.getAPI()
++         .getEventManager()
++         .registerListener(new PacketListenerAbstract() {
++            @Override
++            public void onPacketSend(PacketSendEvent event) {
++               if (event.getPacketType() == PacketType.Play.Server.BLOCK_ACTION) {
++                  WrapperPlayServerBlockAction wrapper = new WrapperPlayServerBlockAction(event);
++                  if (SilentOpenChestPacketAdapters.this.silentPositions.contains(wrapper.getBlockPosition())) {
++                     event.setCancelled(true);
++                  }
+                }
+-
+-               var2.remove(var5);
+-               var2.add(var7);
+             }
+-         }
+-      } catch (Exception | NoClassDefFoundError var9) {
+-         if (!this.suppressErrors && (var9.getMessage() == null || !var9.getMessage().endsWith("is not supported for temporary players."))) {
+-            this.silentOpenChest.plugin.logException(var9);
+-            this.silentOpenChest
+-               .plugin
+-               .getLogger()
+-               .warning(
+-                  "IMPORTANT: Please make sure that you are using the latest dev-build of ProtocolLib and that your server is up-to-date! This error likely happened inside of ProtocolLib code which is out of PremiumVanish's control. It's part of an optional feature module and can be removed safely by disabling SilentOpenChest in the config file. Please report this error if you can reproduce it on an up-to-date server with only latest ProtocolLib and latest PV installed."
+-               );
+-            this.suppressErrors = true;
+-         }
+-      }
++         });
+    }
+ 
+-   public void onPacketSendingOthers(PacketEvent var1) {
+-      try {
+-         Player var2 = var1.getPlayer();
+-         if (var2 == null) {
+-            return;
++   @EventHandler(priority = EventPriority.MONITOR)
++   public void onInventoryOpen(InventoryOpenEvent event) {
++      if (event.getPlayer() instanceof Player player && this.silentOpenChest.hasSilentlyOpenedChest(player)) {
++         Location location = event.getInventory().getLocation();
++         if (location != null) {
++            this.silentPositions.add(new Vector3i(location.getBlockX(), location.getBlockY(), location.getBlockZ()));
+          }
++      }
++   }
+ 
+-         if (var1.getPacketType() == Server.ABILITIES) {
+-            if (this.silentOpenChest.plugin.vanishStateMgr.isOnlineVanished(var2.getUniqueId())) {
+-               if (!this.silentOpenChest.hasSilentlyOpenedChest(var2)) {
+-                  return;
+-               }
+-
+-               var1.setCancelled(true);
+-            }
+-         } else if (var1.getPacketType() == Server.ENTITY_METADATA) {
+-            int var3 = (Integer)var1.getPacket().getIntegers().read(0);
+-            if (var3 == var2.getEntityId() && this.silentOpenChest.plugin.vanishStateMgr.isOnlineVanished(var2.getUniqueId())) {
+-               if (!this.silentOpenChest.hasSilentlyOpenedChest(var2)) {
+-                  return;
+-               }
++   public void unregisterPacketListener() {
++      PacketEvents.getAPI().getEventManager().unregisterListener(this.packetListener);
++      HandlerList.unregisterAll(this);
++   }
+ 
+-               var1.setCancelled(true);
+-            }
+-         }
+-      } catch (Exception | NoClassDefFoundError var4) {
+-         if (!this.suppressErrors && (var4.getMessage() == null || !var4.getMessage().endsWith("is not supported for temporary players."))) {
+-            this.silentOpenChest.plugin.logException(var4);
+-            this.silentOpenChest
+-               .plugin
+-               .getLogger()
+-               .warning(
+-                  "IMPORTANT: Please make sure that you are using the latest dev-build of ProtocolLib and that your server is up-to-date! This error likely happened inside of ProtocolLib code which is out of PremiumVanish's control. It's part of an optional feature module and can be removed safely by disabling SilentOpenChest in the config file. Please report this error if you can reproduce it on an up-to-date server with only latest ProtocolLib and latest PV installed."
+-               );
+-            this.suppressErrors = true;
+-         }
++   @EventHandler(priority = EventPriority.MONITOR)
++   public void onInventoryClose(InventoryCloseEvent event) {
++      Location location = event.getInventory().getLocation();
++      if (location != null) {
++         this.silentPositions.remove(new Vector3i(location.getBlockX(), location.getBlockY(), location.getBlockZ()));
+       }
+    }
+ }

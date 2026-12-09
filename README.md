@@ -34,3 +34,21 @@ patches/*.patch   (generated outputs; headers from patches/meta.toml)
   API scheduled on the target player's region/entity thread.
 
 See `AGENTS.md` for the hard rules agents must not break.
+
+## PacketEvents features (no ProtocolLib)
+
+ProtocolLib is not used — it was removed from the server by design. The
+packet-level features that remain are implemented on PacketEvents 2.14.0
+(softdepend `packetevents`; vendored compile-only jar in
+`libs/packetevents/`, matching the server runtime):
+
+- **HiddenCoordinates** via `WrapperPlayServerEntityStatus`
+- **Silent-chest lid suppression** via a `WrapperPlayServerBlockAction`
+  listener (AxVanish pattern)
+
+Server-list ping reduction and advancement hiding use their existing Paper
+event paths (ungated). The ProtocolLib packet hiders (Interception/Hybrid),
+the PlayerInfo packet adapter, TargetGlows and VanishIndication stay
+dormant: the hiders by design choice (the Prevention hider via the Bukkit
+visibility API is the supported path), the latter two because PremiumVanish
+itself disables them on 1.19.3+.

@@ -1,0 +1,58 @@
+Subject: FeatureMgr: HiddenCoordinates gated on PacketEvents; HideAdvancements ungated
+
+TargetGlows and VanishIndication remain ProtocolLib-gated (both also self-disable on 1.19.3+, so they stay dormant). HiddenCoordinates now requires PacketEvents instead of ProtocolLib, and HideAdvancementsAndSleepCount is no longer PL-gated because its Paper event path works standalone (its packet registration stays PL-gated inside onEnable). Renamed locals in enableFeatures to meaningful names.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/FeatureMgr.java b/de/myzelyam/premiumvanish/bukkit/features/FeatureMgr.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/FeatureMgr.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/FeatureMgr.java
+@@ -33,32 +33,30 @@
+    }
+ 
+    public void enableFeatures() {
+-      for (String var2 : REGISTERED_FEATURES.keySet()) {
++      for (String featureName : REGISTERED_FEATURES.keySet()) {
+          try {
+-            Class var3 = REGISTERED_FEATURES.get(var2);
+-            boolean var4 = var3.equals(HiddenCoordinates.class)
+-               || var3.equals(TargetGlows.class)
+-               || var3.equals(VanishIndication.class)
+-               || var3.equals(HideAdvancementsAndSleepCount.class);
+-            if (this.plugin.useProtocolLib || !var4) {
+-               Feature var5;
++            Class<? extends Feature> featureClass = REGISTERED_FEATURES.get(featureName);
++            boolean requiresProtocolLib = featureClass.equals(TargetGlows.class) || featureClass.equals(VanishIndication.class);
++            boolean requiresPacketEvents = featureClass.equals(HiddenCoordinates.class);
++            if ((this.plugin.useProtocolLib || !requiresProtocolLib) && (!requiresPacketEvents || this.plugin.usePacketEvents)) {
++               Feature feature;
+                try {
+-                  var5 = (Feature)var3.getConstructor(PremiumVanish.class).newInstance(this.plugin);
+-               } catch (NoSuchMethodException | InvocationTargetException | InstantiationException | IllegalAccessException var7) {
+-                  this.plugin.logException(var7);
++                  feature = (Feature)featureClass.getConstructor(PremiumVanish.class).newInstance(this.plugin);
++               } catch (NoSuchMethodException | InvocationTargetException | InstantiationException | IllegalAccessException ex) {
++                  this.plugin.logException(ex);
+                   continue;
+                }
+ 
+-               if (var5.isActive()) {
+-                  this.activeFeatures.add(var5);
+-                  Bukkit.getPluginManager().registerEvents(var5, this.plugin);
+-                  var5.onEnable();
++               if (feature.isActive()) {
++                  this.activeFeatures.add(feature);
++                  Bukkit.getPluginManager().registerEvents(feature, this.plugin);
++                  feature.onEnable();
+                }
+-            } else if (var3.equals(HiddenCoordinates.class)) {
+-               this.plugin.getLogger().info("Cannot enable the " + var3.getSimpleName() + " feature because it requires the ProtocolLib plugin");
++            } else if (featureClass.equals(HiddenCoordinates.class)) {
++               this.plugin.getLogger().info("Cannot enable the HiddenCoordinates feature because it requires the PacketEvents plugin");
+             }
+-         } catch (Exception var8) {
+-            this.plugin.logException(var8);
++         } catch (Exception ex) {
++            this.plugin.logException(ex);
+          }
+       }
+    }
