@@ -1,0 +1,19 @@
+Subject: TpToTarget: teleport to locked target with teleportAsync
+
+Sync Entity.teleport(var7) from the command throws on Folia cross-region. Use teleportAsync; the failure-message branch is dropped because the async result is not known synchronously.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TpToTarget.java b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TpToTarget.java
+--- a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TpToTarget.java
++++ b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TpToTarget.java
+@@ -35,9 +35,7 @@
+             return;
+          }
+ 
+-         if (!var5.teleport(var7, TeleportCause.COMMAND)) {
+-            this.plugin.sendMessage(var5, "TeleportationFailed", var5, var7.getName());
+-         }
++         var5.teleportAsync(var7.getLocation(), TeleportCause.COMMAND);
+       }
+    }
+ }

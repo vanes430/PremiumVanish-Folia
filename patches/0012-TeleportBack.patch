@@ -1,6 +1,6 @@
 Subject: TeleportBack: delayed gamemode reapply to player entity scheduler
 
-The 1-tick delayed reapply after teleport-back ran through BukkitRunnable, which throws on Folia. It now runs on the player's entity scheduler (runDelayed 1 tick) because it mutates that player's gamemode/fly state. Renamed var2/var4 in tryToRestoreLocation. MIGRATE: sync delay -> entity scheduler.
+The 1-tick delayed reapply after teleport-back ran through BukkitRunnable, which throws on Folia. It now runs on the player's entity scheduler (runDelayed 1 tick) because it mutates that player's gamemode/fly state. Renamed var2/var4 in tryToRestoreLocation. MIGRATE: sync delay -> entity scheduler. The restore teleport itself uses teleportAsync (sync teleport throws on Folia region threading, and the saved location may be in another region/world).
 
 ---
 diff --git a/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java b/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java
@@ -34,7 +34,7 @@ diff --git a/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java b/de/my
  
 -         var1.teleport(var2, TeleportCause.PLUGIN);
 -         this.getData().set("PlayerData." + var1.getUniqueId() + ".vanishLocation", null);
-+         player.teleport(location, TeleportCause.PLUGIN);
++         player.teleportAsync(location);
 +         this.getData().set("PlayerData." + player.getUniqueId() + ".vanishLocation", null);
           this.saveData();
 -         (new BukkitRunnable() {

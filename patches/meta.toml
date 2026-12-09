@@ -77,7 +77,7 @@ Full rewrite following the AxVanish SilentOpenCapability pattern: a PacketEvents
 [entries."de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java"]
 subject = "TeleportBack: delayed gamemode reapply to player entity scheduler"
 body = """
-The 1-tick delayed reapply after teleport-back ran through BukkitRunnable, which throws on Folia. It now runs on the player's entity scheduler (runDelayed 1 tick) because it mutates that player's gamemode/fly state. Renamed var2/var4 in tryToRestoreLocation. MIGRATE: sync delay -> entity scheduler.
+The 1-tick delayed reapply after teleport-back ran through BukkitRunnable, which throws on Folia. It now runs on the player's entity scheduler (runDelayed 1 tick) because it mutates that player's gamemode/fly state. Renamed var2/var4 in tryToRestoreLocation. MIGRATE: sync delay -> entity scheduler. The restore teleport itself uses teleportAsync (sync teleport throws on Folia region threading, and the saved location may be in another region/world).
 """
 
 [entries."de/myzelyam/premiumvanish/bukkit/hooks/EssentialsHook.java"]
@@ -162,6 +162,18 @@ The all-or-nothing DB failure rollback scheduled showPlayer through BukkitRunnab
 subject = "Reload: drop cancelTasks bulk-cancel and ProtocolLib listener removal"
 body = """
 Folia has no Bukkit.getScheduler().cancelTasks bulk API and ProtocolLib is removed from this server by design. The cancelTasks call is replaced by onDisable-side cancellation of the tracked Folia tasks (see PremiumVanish), and the ProtocolLib packet-listener removal branch is deleted (useProtocolLib is always false here, so behavior is unchanged). SAFE: reload no longer duplicates timers.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/commands/subcommands/TargetPlayer.java"]
+subject = "TargetPlayer: snap to target with teleportAsync"
+body = """
+Sync Entity.teleport(var6) from the command throws on Folia when the target is far away or in another world/region (UnsupportedOperationException). Use teleportAsync; the failure-message branch is dropped because the async result is not known synchronously.
+"""
+
+[entries."de/myzelyam/premiumvanish/bukkit/commands/subcommands/TpToTarget.java"]
+subject = "TpToTarget: teleport to locked target with teleportAsync"
+body = """
+Sync Entity.teleport(var7) from the command throws on Folia cross-region. Use teleportAsync; the failure-message branch is dropped because the async result is not known synchronously.
 """
 
 [entries."de/myzelyam/premiumvanish/bukkit/commands/subcommands/VanishedList.java"]

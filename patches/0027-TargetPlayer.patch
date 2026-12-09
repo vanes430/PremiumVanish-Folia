@@ -1,0 +1,24 @@
+Subject: TargetPlayer: snap to target with teleportAsync
+
+Sync Entity.teleport(var6) from the command throws on Folia when the target is far away or in another world/region (UnsupportedOperationException). Use teleportAsync; the failure-message branch is dropped because the async result is not known synchronously.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TargetPlayer.java b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TargetPlayer.java
+--- a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TargetPlayer.java
++++ b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/TargetPlayer.java
+@@ -42,11 +42,11 @@
+ 
+          this.plugin.sendMessage(var5, "TargetedPlayer", var5, var6.getName());
+          if (var6.getLocation().getWorld().getName().equals(var5.getLocation().getWorld().getName())) {
+-            if (var6.getLocation().distanceSquared(var5.getLocation()) > 150.0 && !var5.teleport(var6, TeleportCause.COMMAND)) {
+-               this.plugin.sendMessage(var5, "TeleportationFailed", var5, var6.getName());
++            if (var6.getLocation().distanceSquared(var5.getLocation()) > 150.0) {
++               var5.teleportAsync(var6.getLocation(), TeleportCause.COMMAND);
+             }
+-         } else if (!var5.teleport(var6, TeleportCause.COMMAND)) {
+-            this.plugin.sendMessage(var5, "TeleportationFailed", var5, var6.getName());
++         } else {
++            var5.teleportAsync(var6.getLocation(), TeleportCause.COMMAND);
+          }
+       }
+    }
