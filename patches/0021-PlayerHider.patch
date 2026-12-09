@@ -1,0 +1,25 @@
+Subject: PlayerHider: quit-cleanup delay to GlobalRegionScheduler
+
+The quit cleanup used Bukkit.getScheduler().runTaskLater (throws on Folia). It now runs on Bukkit.getGlobalRegionScheduler().runDelayed with the original 1-tick delay; the cleanup only touches the concurrent hidden-from maps, so global scheduling is safe. Wrapper line only; body preserved verbatim. MIGRATE: sync delay -> global region scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PlayerHider.java b/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PlayerHider.java
+--- a/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PlayerHider.java
++++ b/de/myzelyam/premiumvanish/bukkit/visibility/hiders/PlayerHider.java
+@@ -10,6 +10,7 @@
+ import java.util.UUID;
+ import java.util.concurrent.ConcurrentHashMap;
+ import javax.annotation.Nullable;
++import org.bukkit.Bukkit;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.EventPriority;
+@@ -159,7 +160,7 @@
+       this.plugin.getServer().getPluginManager().registerEvents(new Listener() {
+          @EventHandler(priority = EventPriority.MONITOR)
+          public void onQuit(PlayerQuitEvent var1) {
+-            PlayerHider.this.plugin.getServer().getScheduler().runTaskLater(PlayerHider.this.plugin, () -> {
++            Bukkit.getGlobalRegionScheduler().runDelayed(PlayerHider.this.plugin, task -> {
+                PlayerHider.this.playerHiddenFromPlayersMap.remove(var1.getPlayer());
+                UnmodifiableIterator var2 = ImmutableSet.copyOf(PlayerHider.this.playerHiddenFromPlayersMap.keySet()).iterator();
+ 

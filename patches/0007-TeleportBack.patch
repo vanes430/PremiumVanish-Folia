@@ -1,0 +1,53 @@
+Subject: TeleportBack: delayed gamemode reapply to player entity scheduler
+
+The 1-tick delayed reapply after teleport-back ran through BukkitRunnable, which throws on Folia. It now runs on the player's entity scheduler (runDelayed 1 tick) because it mutates that player's gamemode/fly state. Renamed var2/var4 in tryToRestoreLocation. MIGRATE: sync delay -> entity scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java b/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/TeleportBack.java
+@@ -11,7 +11,6 @@
+ import org.bukkit.event.EventPriority;
+ import org.bukkit.event.player.PlayerJoinEvent;
+ import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class TeleportBack extends DataBasedFeature {
+    public TeleportBack(PremiumVanish var1) {
+@@ -52,23 +51,24 @@
+       this.saveData();
+    }
+ 
+-   private void tryToRestoreLocation(final Player var1) {
+-      if (this.hasSavedLocation(var1)) {
+-         Location var2;
++   private void tryToRestoreLocation(final Player player) {
++      if (this.hasSavedLocation(player)) {
++         Location location;
+          try {
+-            var2 = Serialization.deserializeLocation(this.getData().getString("PlayerData." + var1.getUniqueId() + ".vanishLocation"));
+-         } catch (IllegalArgumentException var4) {
++            location = Serialization.deserializeLocation(this.getData().getString("PlayerData." + player.getUniqueId() + ".vanishLocation"));
++         } catch (IllegalArgumentException ignoredDeserialization) {
+             return;
+          }
+ 
+-         var1.teleport(var2, TeleportCause.PLUGIN);
+-         this.getData().set("PlayerData." + var1.getUniqueId() + ".vanishLocation", null);
++         player.teleport(location, TeleportCause.PLUGIN);
++         this.getData().set("PlayerData." + player.getUniqueId() + ".vanishLocation", null);
+          this.saveData();
+-         (new BukkitRunnable() {
+-            public void run() {
+-               TeleportBack.this.reapplyReappearGameModeAndFlyChanges(var1);
+-            }
+-         }).runTaskLater(this.plugin, 1L);
++         player.getScheduler().runDelayed(
++            this.plugin,
++            task -> TeleportBack.this.reapplyReappearGameModeAndFlyChanges(player),
++            null,
++            1L
++         );
+       }
+    }
+ 

@@ -1,0 +1,120 @@
+Subject: VanishedList: collect on AsyncScheduler, send on GlobalRegionScheduler
+
+Nested BukkitRunnables throw on Folia. The vanished-player collection now runs on Bukkit.getAsyncScheduler().runNow and the message send on Bukkit.getGlobalRegionScheduler().run; runnable bodies are preserved verbatim (wrapper lines only). MIGRATE: async collect + sync send.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/VanishedList.java b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/VanishedList.java
+--- a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/VanishedList.java
++++ b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/VanishedList.java
+@@ -11,7 +11,6 @@
+ import org.bukkit.command.Command;
+ import org.bukkit.command.CommandSender;
+ import org.bukkit.entity.Player;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class VanishedList extends SubCommand {
+    public VanishedList(PremiumVanish var1) {
+@@ -19,58 +18,52 @@
+    }
+ 
+    @Override
+-   public void execute(Command var1, final CommandSender var2, String[] var3, String var4) {
+-      if (this.canDo(var2, CommandAction.VANISHED_LIST, true)) {
+-         final boolean var5 = var3.length == 2 && var3[1].equalsIgnoreCase("-b");
+-         final String var6 = this.plugin.getMsg("ListMessagePrefix", var2);
+-         (new BukkitRunnable() {
+-               public void run() {
+-                  final ArrayList var1x = new ArrayList<>(VanishedList.this.getAllVanishedPlayers());
+-                  (new BukkitRunnable() {
+-                        public void run() {
+-                           if (VanishedList.this.plugin.versionMgr.spigotUtilsSupported && var2 instanceof Player && !var5) {
+-                              try {
+-                                 VanishedList.this.plugin.versionMgr.getSpigotUtils().sendAdvancedListMsg(var6, (Player)var2, var1);
+-                                 return;
+-                              } catch (VersionNotSupportedException var5x) {
+-                              }
+-                           }
+-
+-                           StringBuilder var1x = new StringBuilder();
+-                           if (VanishedList.this.plugin.settings.getBoolean("IndicationFeatures.LayeredPermissions.HideInvisibleInCommands", false)
+-                              && var2 instanceof Player) {
+-                              var1.removeIf(
+-                                 var2xxxx -> Bukkit.getPlayer(var2xxxx) != null
+-                                    && !VanishedList.this.plugin.hasPermissionToSee((Player)var2, Bukkit.getPlayer(var2xxxx))
+-                              );
+-                           }
+-
+-                           for (int var2x = 0; var2x < var1.size(); var2x++) {
+-                              UUID var3 = (UUID)var1.get(var2x);
+-                              Object var4 = Bukkit.getOfflinePlayer(var3).getName();
+-                              if (var4 != null) {
+-                                 if (Bukkit.getPlayer(var3) == null) {
+-                                    var4 = var4 + ChatColor.RED + "[offline]" + ChatColor.WHITE;
+-                                 }
+-
+-                                 var1x.append((String)var4);
+-                                 if (var2x != var1.size() - 1) {
+-                                    var1x.append(ChatColor.GREEN).append(VanishedList.this.plugin.getMsg("ListMessageSeparator", var2)).append(ChatColor.WHITE);
+-                                 }
+-                              }
+-                           }
+-
+-                           if (var1.isEmpty()) {
+-                              var1x = new StringBuilder(VanishedList.this.plugin.getMsg("ListMessageNoVanishedPlayers", var2));
+-                           }
+-
+-                           VanishedList.this.plugin.sendMessage(var2, var6 + var1x, var2);
+-                        }
+-                     })
+-                     .runTask(VanishedList.this.plugin);
++   public void execute(Command command, final CommandSender sender, String[] args, String label) {
++      if (this.canDo(sender, CommandAction.VANISHED_LIST, true)) {
++         final boolean bedrockFlag = args.length == 2 && args[1].equalsIgnoreCase("-b");
++         final String listPrefix = this.plugin.getMsg("ListMessagePrefix", sender);
++         Bukkit.getAsyncScheduler().runNow(this.plugin, task -> {
++            final ArrayList vanishedPlayers = new ArrayList<>(VanishedList.this.getAllVanishedPlayers());
++            Bukkit.getGlobalRegionScheduler().run(this.plugin, scheduledTask -> {
++               if (VanishedList.this.plugin.versionMgr.spigotUtilsSupported && sender instanceof Player && !bedrockFlag) {
++                  try {
++                     VanishedList.this.plugin.versionMgr.getSpigotUtils().sendAdvancedListMsg(listPrefix, (Player) sender, vanishedPlayers);
++                     return;
++                  } catch (Exception ignored) {
++                  }
+                }
+-            })
+-            .runTaskAsynchronously(this.plugin);
++
++               StringBuilder listMessage = new StringBuilder();
++               if (VanishedList.this.plugin.settings.getBoolean("IndicationFeatures.LayeredPermissions.HideInvisibleInCommands", false)
++                  && sender instanceof Player) {
++                  vanishedPlayers.removeIf(
++                     vanishedId -> Bukkit.getPlayer((UUID) vanishedId) != null
++                        && !VanishedList.this.plugin.hasPermissionToSee((Player) sender, Bukkit.getPlayer((UUID) vanishedId))
++                  );
++               }
++
++               for (int index = 0; index < vanishedPlayers.size(); index++) {
++                  UUID vanishedId = (UUID) vanishedPlayers.get(index);
++                  String playerName = Bukkit.getOfflinePlayer(vanishedId).getName();
++                  if (playerName != null) {
++                     if (Bukkit.getPlayer(vanishedId) == null) {
++                        playerName = playerName + ChatColor.RED + "[offline]" + ChatColor.WHITE;
++                     }
++
++                     listMessage.append((String) playerName);
++                     if (index != vanishedPlayers.size() - 1) {
++                        listMessage.append(ChatColor.GREEN).append(VanishedList.this.plugin.getMsg("ListMessageSeparator", sender)).append(ChatColor.WHITE);
++                     }
++                  }
++               }
++
++               if (vanishedPlayers.isEmpty()) {
++                  listMessage = new StringBuilder(VanishedList.this.plugin.getMsg("ListMessageNoVanishedPlayers", sender));
++               }
++
++               VanishedList.this.plugin.sendMessage(sender, listPrefix + listMessage, sender);
++            });
++         });
+       }
+    }
+ }

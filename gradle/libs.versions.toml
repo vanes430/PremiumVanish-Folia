@@ -1,0 +1,21 @@
+# Dependency versions — single source of truth.
+# The PremiumVanish jar itself is local (libs/premiumvanish/) and does not appear here.
+# paperApi line below is the Canvas API used for compiling patched sources;
+# it stays dynamic (26.1.2.build.+) — never hardcode a build number.
+
+[versions]
+canvas-api = "26.1.2.build.+"
+bungeecord-chat = "1.21-R0.1"
+annotations = "24.1.0"
+guava = "33.0.0-jre"
+lombok = "1.18.38"
+essentialsx = "2.21.2"
+
+[libraries]
+canvas-api = { module = "io.canvasmc.canvas:canvas-api", version.ref = "canvas-api" }
+bungeecord-chat = { module = "net.md-5:bungeecord-chat", version.ref = "bungeecord-chat" }
+jetbrains-annotations = { module = "org.jetbrains:annotations", version.ref = "annotations" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+essentialsx = { module = "net.essentialsx:EssentialsX", version.ref = "essentialsx" }
+# VaultAPI is vendored as a jar (libs/vault/VaultAPI.jar, from JitPack build of MilkBowl/VaultAPI 1.7.1) — no Maven artifact exists.

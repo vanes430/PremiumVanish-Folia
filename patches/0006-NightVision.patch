@@ -1,0 +1,59 @@
+Subject: NightVision: repeating task to global timer with per-player entity hops
+
+scheduleSyncRepeatingTask throws on Folia and its return was discarded, leaking on reload. The 2400-tick refresh now runs on Bukkit.getGlobalRegionScheduler().runAtFixedRate, stored in nightVisionTask (cancelled in onDisable), and each refresh hops to the affected player's entity scheduler before applying/removing the potion effect. Renamed loop vars (playerId/player) in run(). MIGRATE: sync repeating -> global + entity hops.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/NightVision.java b/de/myzelyam/premiumvanish/bukkit/features/NightVision.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/NightVision.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/NightVision.java
+@@ -7,6 +7,7 @@
+ import java.util.Map;
+ import java.util.UUID;
+ import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.EventPriority;
+@@ -20,6 +21,7 @@
+ public class NightVision extends Feature implements Runnable {
+    public static final int INFINITE_POTION_EFFECT_LENGTH = 32767;
+    private final Map<UUID, PotionEffect> playerPreviousPotionEffectMap = new HashMap<>();
++   private ScheduledTask nightVisionTask;
+ 
+    public NightVision(PremiumVanish var1) {
+       super(var1);
+@@ -27,7 +29,14 @@
+ 
+    @Override
+    public void onEnable() {
+-      this.plugin.getServer().getScheduler().scheduleSyncRepeatingTask(this.plugin, this, 2400L, 2400L);
++      this.nightVisionTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(this.plugin, task -> this.run(), 2400L, 2400L);
++   }
++
++   @Override
++   public void onDisable() {
++      if (this.nightVisionTask != null) {
++         this.nightVisionTask.cancel();
++      }
+    }
+ 
+    @Override
+@@ -97,11 +106,13 @@
+ 
+    @Override
+    public void run() {
+-      for (UUID var2 : this.plugin.vanishStateMgr.getOnlineVanishedPlayers()) {
+-         Player var3 = Bukkit.getPlayer(var2);
+-         if (var3 != null) {
+-            this.sendRemovePotionEffect(var3);
+-            this.sendAddPotionEffect(var3);
++      for (UUID playerId : this.plugin.vanishStateMgr.getOnlineVanishedPlayers()) {
++         Player player = Bukkit.getPlayer(playerId);
++         if (player != null) {
++            player.getScheduler().run(this.plugin, task -> {
++               this.sendRemovePotionEffect(player);
++               this.sendAddPotionEffect(player);
++            }, null);
+          }
+       }
+    }

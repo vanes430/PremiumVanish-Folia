@@ -1,0 +1,172 @@
+Subject: PlaceholderMgr: MySQL player-count timer to AsyncScheduler (stored/cancellable)
+
+runTaskTimerAsynchronously throws on Folia. The MySQL player-count refresh timer now runs on Bukkit.getAsyncScheduler().runAtFixedRate (20 ticks = 1000 ms) using this.plugin (no var tokens introduced), stored in storageTimerTask with cancelStorageTimer() for reload safety. Compile-only hook APIs (EssentialsX, Vault, MVdW stub) added in build.gradle.kts/catalog; stub jar is never packaged. MIGRATE: async timer.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/PlaceholderMgr.java b/de/myzelyam/premiumvanish/bukkit/PlaceholderMgr.java
+--- a/de/myzelyam/premiumvanish/bukkit/PlaceholderMgr.java
++++ b/de/myzelyam/premiumvanish/bukkit/PlaceholderMgr.java
+@@ -18,6 +18,7 @@
+ import java.util.UUID;
+ import java.util.Map.Entry;
+ import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.TimeUnit;
+ import java.util.logging.Level;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
+@@ -26,6 +27,7 @@
+ import net.milkbowl.vault.chat.Chat;
+ import net.milkbowl.vault.permission.Permission;
+ import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.ChatColor;
+ import org.bukkit.OfflinePlayer;
+ import org.bukkit.command.CommandSender;
+@@ -42,12 +44,14 @@
+    private final Map<UUID, Long> frozenPlayerCounts = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, Integer>> cachedVisiblePlayerCounts = new ConcurrentHashMap<>();
+ 
++   private ScheduledTask storageTimerTask;
++
+    public PlaceholderMgr(PremiumVanish var1) {
+       this.plugin = var1;
+       this.registerPlaceholders();
+       if (var1.useMySQL) {
+          this.refreshServerPlayerCountByVanishLevelMap();
+-         var1.getServer().getScheduler().runTaskTimerAsynchronously(var1, this::refreshServerPlayerCountByVanishLevelMap, 20L, 20L);
++         this.storageTimerTask = Bukkit.getAsyncScheduler().runAtFixedRate(this.plugin, task -> this.refreshServerPlayerCountByVanishLevelMap(), 1000L, 1000L, TimeUnit.MILLISECONDS);
+          var1.getServer().getPluginManager().registerEvents(new Listener() {
+             @EventHandler
+             public void onQuit(PlayerQuitEvent var1) {
+@@ -59,6 +63,12 @@
+       }
+    }
+ 
++   public void cancelStorageTimer() {
++      if (this.storageTimerTask != null) {
++         this.storageTimerTask.cancel();
++      }
++   }
++
+    public void refreshServerPlayerCountByVanishLevelMap() {
+       try {
+          if (this.plugin.getDatabase() == null) {
+@@ -66,12 +76,11 @@
+          }
+ 
+          this.serverPlayerCountByVanishLevelMap = SQLCmds.getPlayerCountMap(this.plugin);
+-      } catch (DatabaseException var2) {
+-         this.plugin.log(Level.WARNING, "Failed to query player counts from database: " + var2.getMessage());
+-      } catch (Exception var3) {
++      } catch (Exception ex) {
++         this.plugin.log(Level.WARNING, "Failed to query player counts from database: " + ex.getMessage());
+          if (!this.errorLogged) {
+             this.errorLogged = true;
+-            this.plugin.logException(var3);
++            this.plugin.logException(ex);
+          }
+       }
+    }
+@@ -80,67 +89,67 @@
+       return this.getVisiblePlayerCount("global", var1);
+    }
+ 
+-   public int getVisiblePlayerCount(String var1, @Nullable Player var2) {
+-      var1 = var1.toLowerCase(Locale.ENGLISH);
+-      if (var2 != null) {
+-         Long var3 = this.frozenPlayerCounts.get(var2.getUniqueId());
+-         if (var3 != null) {
+-            if (System.currentTimeMillis() < var3) {
+-               Map var4 = this.cachedVisiblePlayerCounts.get(var2.getUniqueId());
+-               Integer var5 = var4 != null ? (Integer)var4.get(var1) : null;
+-               if (var5 != null) {
+-                  return var5;
++   public int getVisiblePlayerCount(String countKey, @Nullable Player viewerPlayer) {
++      countKey = countKey.toLowerCase(Locale.ENGLISH);
++      if (viewerPlayer != null) {
++         Long frozenUntil = this.frozenPlayerCounts.get(viewerPlayer.getUniqueId());
++         if (frozenUntil != null) {
++            if (System.currentTimeMillis() < frozenUntil) {
++               Map cachedCounts = this.cachedVisiblePlayerCounts.get(viewerPlayer.getUniqueId());
++               Integer cachedCount = cachedCounts != null ? (Integer)cachedCounts.get(countKey) : null;
++               if (cachedCount != null) {
++                  return cachedCount;
+                }
+             } else {
+-               this.frozenPlayerCounts.remove(var2.getUniqueId());
++               this.frozenPlayerCounts.remove(viewerPlayer.getUniqueId());
+             }
+          }
+       }
+ 
+-      Map var10 = this.serverPlayerCountByVanishLevelMap.get(var1);
+-      if (var10 == null) {
++      Map<Integer, Integer> countsByLevel = this.serverPlayerCountByVanishLevelMap.get(countKey);
++      if (countsByLevel == null) {
+          return 0;
+       }
+ 
+-      int var11 = 0;
+-      if (var2 != null) {
++      int seeLevel = 0;
++      if (viewerPlayer != null) {
+          if (this.plugin.settings.getBoolean("IndicationFeatures.LayeredPermissions.LayeredSeeAndUsePermissions", false)) {
+-            VanishPlayer var12 = this.plugin.getVanishPlayer(var2);
+-            var11 = var12.getSeePermissionLevel();
+-         } else if (var2.hasPermission("pv.see") && this.plugin.settings.getBoolean("IndicationFeatures.LayeredPermissions.EnableSeePermission", true)) {
+-            var11 = 1;
++            VanishPlayer viewerVanishPlayer = this.plugin.getVanishPlayer(viewerPlayer);
++            seeLevel = viewerVanishPlayer.getSeePermissionLevel();
++         } else if (viewerPlayer.hasPermission("pv.see") && this.plugin.settings.getBoolean("IndicationFeatures.LayeredPermissions.EnableSeePermission", true)) {
++            seeLevel = 1;
+          }
+       }
+ 
+-      int var13 = 0;
++      int visibleCount = 0;
+ 
+-      for (Entry var7 : var10.entrySet()) {
+-         boolean var8 = (Integer)var7.getKey() <= var11;
+-         if (var8) {
+-            var13 += var7.getValue();
++      for (Entry<Integer, Integer> levelEntry : countsByLevel.entrySet()) {
++         boolean withinSeeLevel = (Integer)levelEntry.getKey() <= seeLevel;
++         if (withinSeeLevel) {
++            visibleCount += levelEntry.getValue();
+          }
+       }
+ 
+-      if (var2 != null && this.plugin.vanishStateMgr.isOnlineVanished(var2.getUniqueId())) {
+-         int var14;
++      if (viewerPlayer != null && this.plugin.vanishStateMgr.isOnlineVanished(viewerPlayer.getUniqueId())) {
++         int useLevel;
+          if (this.plugin.settings.getBoolean("IndicationFeatures.LayeredPermissions.LayeredSeeAndUsePermissions", false)) {
+-            VanishPlayer var16 = this.plugin.getVanishPlayer(var2);
+-            var14 = var16.getUsePermissionLevel();
++            VanishPlayer useVanishPlayer = this.plugin.getVanishPlayer(viewerPlayer);
++            useLevel = useVanishPlayer.getUsePermissionLevel();
+          } else {
+-            var14 = 1;
++            useLevel = 1;
+          }
+ 
+-         if (var14 > var11) {
+-            var13++;
++         if (useLevel > seeLevel) {
++            visibleCount++;
+          }
+       }
+ 
+-      if (var2 != null) {
+-         Map var15 = this.cachedVisiblePlayerCounts.computeIfAbsent(var2.getUniqueId(), var0 -> new ConcurrentHashMap<>());
+-         var15.put(var1, var13);
++      if (viewerPlayer != null) {
++         Map playerCachedCounts = this.cachedVisiblePlayerCounts.computeIfAbsent(viewerPlayer.getUniqueId(), unusedKey -> new ConcurrentHashMap<>());
++         playerCachedCounts.put(countKey, visibleCount);
+       }
+ 
+-      return var13;
++      return visibleCount;
+    }
+ 
+    public void freezePlayerCount(Player var1) {

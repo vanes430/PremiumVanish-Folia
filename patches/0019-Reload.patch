@@ -1,0 +1,29 @@
+Subject: Reload: drop cancelTasks bulk-cancel and ProtocolLib listener removal
+
+Folia has no Bukkit.getScheduler().cancelTasks bulk API and ProtocolLib is removed from this server by design. The cancelTasks call is replaced by onDisable-side cancellation of the tracked Folia tasks (see PremiumVanish), and the ProtocolLib packet-listener removal branch is deleted (useProtocolLib is always false here, so behavior is unchanged). SAFE: reload no longer duplicates timers.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/Reload.java b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/Reload.java
+--- a/de/myzelyam/premiumvanish/bukkit/commands/subcommands/Reload.java
++++ b/de/myzelyam/premiumvanish/bukkit/commands/subcommands/Reload.java
+@@ -1,6 +1,5 @@
+ package de.myzelyam.premiumvanish.bukkit.commands.subcommands;
+ 
+-import com.comphenix.protocol.ProtocolLibrary;
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+ import de.myzelyam.premiumvanish.bukkit.commands.CommandAction;
+ import de.myzelyam.premiumvanish.bukkit.commands.SubCommand;
+@@ -26,12 +25,8 @@
+             var7.put(var9, this.plugin.command.getSubCommandMgr().antiSpam.get(var9) + 5);
+          }
+ 
+-         this.plugin.getServer().getScheduler().cancelTasks(this.plugin);
++         // Folia has no bulk cancelTasks; tracked repeating tasks are cancelled in PremiumVanish.onDisable.
+          HandlerList.unregisterAll(this.plugin);
+-         if (this.plugin.useProtocolLib) {
+-            ProtocolLibrary.getProtocolManager().removePacketListeners(this.plugin);
+-         }
+-
+          this.plugin.onDisable();
+          this.plugin.onEnable();
+          if (!Bukkit.getPluginManager().isPluginEnabled(this.plugin)) {

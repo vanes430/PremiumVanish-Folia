@@ -1,0 +1,58 @@
+Subject: SubCommandMgr: anti-spam timer to AsyncScheduler (stored/cancellable)
+
+The anti-spam countdown timer ran through BukkitRunnable.runTaskTimerAsynchronously, which throws on Folia. It now runs on Bukkit.getAsyncScheduler().runAtFixedRate (body unchanged, ConcurrentHashMap already thread-safe), stored in antiSpamTask with cancelAntiSpamTask() for reload safety. MIGRATE: async timer.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/commands/SubCommandMgr.java b/de/myzelyam/premiumvanish/bukkit/commands/SubCommandMgr.java
+--- a/de/myzelyam/premiumvanish/bukkit/commands/SubCommandMgr.java
++++ b/de/myzelyam/premiumvanish/bukkit/commands/SubCommandMgr.java
+@@ -16,6 +16,7 @@
+ import de.myzelyam.premiumvanish.bukkit.commands.subcommands.VanishOther;
+ import de.myzelyam.premiumvanish.bukkit.commands.subcommands.VanishSelf;
+ import de.myzelyam.premiumvanish.bukkit.commands.subcommands.VanishedList;
++import java.util.concurrent.TimeUnit;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.Iterator;
+@@ -24,22 +25,22 @@
+ import java.util.Map;
+ import java.util.concurrent.ConcurrentHashMap;
+ import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.command.Command;
+ import org.bukkit.command.CommandSender;
+ import org.bukkit.entity.Player;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class SubCommandMgr {
+    public Map<CommandSender, Integer> antiSpam = new ConcurrentHashMap<>();
+    private PremiumVanish plugin;
+    private int spamDelay;
++   private ScheduledTask antiSpamTask;
+ 
+    public SubCommandMgr(PremiumVanish var1) {
+       this.plugin = var1;
+       this.spamDelay = var1.settings.getInt("MiscellaneousOptions.AntiSpam.AntiSpamDelay");
+       if (var1.settings.getBoolean("MiscellaneousOptions.AntiSpam.AntiSpamCheck")) {
+-         (new BukkitRunnable() {
+-            public void run() {
++         this.antiSpamTask = Bukkit.getAsyncScheduler().runAtFixedRate(this.plugin, task -> {
+                Iterator var1x = SubCommandMgr.this.antiSpam.keySet().iterator();
+ 
+                while (var1x.hasNext()) {
+@@ -49,8 +50,13 @@
+                      var1x.remove();
+                   }
+                }
+-            }
+-         }).runTaskTimerAsynchronously(var1, 0L, 20L);
++         }, 50L, 1000L, TimeUnit.MILLISECONDS);
++      }
++   }
++
++   public void cancelAntiSpamTask() {
++      if (this.antiSpamTask != null) {
++         this.antiSpamTask.cancel();
+       }
+    }
+ 

@@ -1,0 +1,150 @@
+Subject: FlexibleCommand: re-register timer and attempt-2 delay to GlobalRegionScheduler
+
+BukkitRunnable timers throw on Folia. The periodic command re-registration and the attempt-2 registration delay now run on Bukkit.getGlobalRegionScheduler() (command map is server-global state), stored in reRegisterTask with cancelReRegisterTask() for reload safety. Renamed var7 to commandNames in register(). MIGRATE: sync timer/delay -> global region scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/commands/FlexibleCommand.java b/de/myzelyam/premiumvanish/bukkit/commands/FlexibleCommand.java
+--- a/de/myzelyam/premiumvanish/bukkit/commands/FlexibleCommand.java
++++ b/de/myzelyam/premiumvanish/bukkit/commands/FlexibleCommand.java
+@@ -9,12 +9,12 @@
+ import java.util.Map;
+ import java.util.logging.Level;
+ import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.command.Command;
+ import org.bukkit.command.CommandSender;
+ import org.bukkit.command.PluginIdentifiableCommand;
+ import org.bukkit.command.SimpleCommandMap;
+ import org.bukkit.plugin.Plugin;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class FlexibleCommand extends Command implements PluginIdentifiableCommand {
+    private final SimpleCommandMap bukkitCommandMap;
+@@ -22,6 +22,8 @@
+    private final SubCommandMgr subCommandMgr;
+    private boolean registered = false;
+ 
++   private ScheduledTask reRegisterTask;
++
+    public FlexibleCommand(PremiumVanish var1, String var2, List<String> var3) {
+       super(var2, "PremiumVanish's main command", "/" + var2 + " help", var3);
+       this.plugin = var1;
+@@ -36,11 +38,9 @@
+       this.bukkitCommandMap = this.fetchCommandMap();
+       this.register();
+       this.subCommandMgr = new SubCommandMgr(var1);
+-      (new BukkitRunnable() {
+-         public void run() {
+-            FlexibleCommand.this.reRegisterCommands();
+-         }
+-      }).runTaskTimer(var1, 20L, 200L);
++      this.reRegisterTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(
++         this.plugin, task -> FlexibleCommand.this.reRegisterCommands(), 20L, 200L
++      );
+    }
+ 
+    public boolean execute(CommandSender var1, String var2, String[] var3) {
+@@ -79,26 +79,28 @@
+          this.plugin.logException(var6);
+       }
+ 
+-      final ArrayList var7 = new ArrayList(this.getAliases());
+-      var7.add(this.getName());
++      final ArrayList commandNames = new ArrayList(this.getAliases());
++      commandNames.add(this.getName());
+ 
+       try {
+-         this.registerCommands(var7);
++         this.registerCommands(commandNames);
+       } catch (Exception var4) {
+          this.plugin.log(Level.SEVERE, "Failed to register command on commandMap: " + var4.getMessage());
+          this.plugin.logException(var4);
+       }
+ 
+-      (new BukkitRunnable() {
+-         public void run() {
++      Bukkit.getGlobalRegionScheduler().runDelayed(
++         this.plugin,
++         task -> {
+             try {
+-               FlexibleCommand.this.registerCommands(var7);
+-            } catch (Exception var2) {
+-               FlexibleCommand.this.plugin.log(Level.SEVERE, "Attempt-2: Failed to register command on commandMap: " + var2.getMessage());
+-               var2.printStackTrace();
++               FlexibleCommand.this.registerCommands(commandNames);
++            } catch (Exception ex) {
++               FlexibleCommand.this.plugin.log(Level.SEVERE, "Attempt-2: Failed to register command on commandMap: " + ex.getMessage());
++               ex.printStackTrace();
+             }
+-         }
+-      }).runTaskLater(this.plugin, 5L);
++         },
++         5L
++      );
+    }
+ 
+    public SubCommandMgr getSubCommandMgr() {
+@@ -123,21 +125,27 @@
+       }
+    }
+ 
+-   public void registerCommands(List<String> var1) {
+-      Field var2 = SimpleCommandMap.class.getDeclaredField("knownCommands");
+-      boolean var3 = var2.isAccessible();
+-      if (!var3) {
+-         var2.setAccessible(true);
++   public void cancelReRegisterTask() {
++      if (this.reRegisterTask != null) {
++         this.reRegisterTask.cancel();
++      }
++   }
++
++   public void registerCommands(List<String> aliases) throws NoSuchFieldException, IllegalAccessException {
++      Field knownCommandsField = SimpleCommandMap.class.getDeclaredField("knownCommands");
++      boolean wasAccessible = knownCommandsField.isAccessible();
++      if (!wasAccessible) {
++         knownCommandsField.setAccessible(true);
+       }
+ 
+-      Map var4 = (Map)var2.get(this.bukkitCommandMap);
++      Map knownCommands = (Map)knownCommandsField.get(this.bukkitCommandMap);
+ 
+-      for (String var6 : var1) {
+-         var4.put("premiumvanish:" + var6, this);
++      for (String alias : aliases) {
++         knownCommands.put("premiumvanish:" + alias, this);
+          if (this.plugin.settings.getBoolean("MiscellaneousOptions.Command.ForceOverrideForAliases", true)
+-            || var4.get(var6) == null
+-            || !((Command)var4.get(var6)).getName().equals(var6)) {
+-            var4.put(var6, this);
++            || knownCommands.get(alias) == null
++            || !((Command)knownCommands.get(alias)).getName().equals(alias)) {
++            knownCommands.put(alias, this);
+          }
+       }
+    }
+@@ -166,16 +174,16 @@
+       }
+    }
+ 
+-   private void setDescriptionMap(Map<String, Map<String, Object>> var1) {
+-      Class var2 = this.plugin.getDescription().getClass();
+-      Field var3 = var2.getDeclaredField("commands");
+-      boolean var4 = var3.isAccessible();
+-      if (!var4) {
+-         var3.setAccessible(true);
++   private void setDescriptionMap(Map<String, Map<String, Object>> descriptionMap) throws NoSuchFieldException, IllegalAccessException {
++      Class descriptionClass = this.plugin.getDescription().getClass();
++      Field commandsField = descriptionClass.getDeclaredField("commands");
++      boolean wasAccessible = commandsField.isAccessible();
++      if (!wasAccessible) {
++         commandsField.setAccessible(true);
+       }
+ 
+-      var3.set(this.plugin.getDescription(), var1);
+-      var3.setAccessible(var4);
++      commandsField.set(this.plugin.getDescription(), descriptionMap);
++      commandsField.setAccessible(wasAccessible);
+    }
+ 
+    public Plugin getPlugin() {

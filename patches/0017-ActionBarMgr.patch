@@ -1,0 +1,123 @@
+Subject: ActionBarMgr: global timer with per-player hops; dead ProtocolLib fallback removed
+
+The repeating BukkitRunnable timer throws on Folia, and sendActionBarPacket is a pre-1.17 ProtocolLib fallback that is dead on 26.1.2 (and ProtocolLib is removed from this server by design). The timer now runs on Bukkit.getGlobalRegionScheduler().runAtFixedRate (stored/cancellable, initial delay 1 tick instead of 0) and hops to each recipient's entity scheduler to send; the packet fallback method and its imports are deleted, sendActionBar keeps the SpigotUtils path with the same warning/disable behavior. MIGRATE: sync timer -> global + entity hops.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/visibility/ActionBarMgr.java b/de/myzelyam/premiumvanish/bukkit/visibility/ActionBarMgr.java
+--- a/de/myzelyam/premiumvanish/bukkit/visibility/ActionBarMgr.java
++++ b/de/myzelyam/premiumvanish/bukkit/visibility/ActionBarMgr.java
+@@ -1,10 +1,5 @@
+ package de.myzelyam.premiumvanish.bukkit.visibility;
+ 
+-import com.comphenix.protocol.ProtocolLibrary;
+-import com.comphenix.protocol.PacketType.Play.Server;
+-import com.comphenix.protocol.events.PacketContainer;
+-import com.comphenix.protocol.wrappers.WrappedChatComponent;
+-import com.comphenix.protocol.wrappers.EnumWrappers.ChatType;
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+ import de.myzelyam.premiumvanish.bukkit.utils.versionspecific.VersionNotSupportedException;
+ import java.util.ArrayList;
+@@ -12,14 +7,16 @@
+ import java.util.logging.Level;
+ import net.md_5.bungee.api.ChatMessageType;
+ import net.md_5.bungee.api.chat.TextComponent;
++import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.ChatColor;
+ import org.bukkit.entity.Player;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class ActionBarMgr {
+    private PremiumVanish plugin;
+    private List<Player> actionBars = new ArrayList<>();
+    private boolean actionBarsSupported = true;
++   private ScheduledTask updateTask;
+ 
+    public ActionBarMgr(PremiumVanish var1) {
+       this.plugin = var1;
+@@ -27,61 +24,41 @@
+    }
+ 
+    private void startTask() {
+-      (new BukkitRunnable() {
+-            public void run() {
+-               for (Player var2 : ActionBarMgr.this.actionBars) {
+-                  try {
+-                     ActionBarMgr.this.sendActionBar(
+-                        var2, ActionBarMgr.this.plugin.replacePlaceholders(ActionBarMgr.this.plugin.getMsg("ActionBarMessage", var2), var2)
+-                     );
+-                  } catch (Exception var4) {
+-                     this.cancel();
+-                     ActionBarMgr.this.plugin.logException(var4);
+-                  }
++      this.updateTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(
++         this.plugin,
++         task -> {
++            for (Player player : new ArrayList<>(this.actionBars)) {
++               try {
++                  this.sendActionBar(
++                     player, this.plugin.replacePlaceholders(this.plugin.getMsg("ActionBarMessage", player), player)
++                  );
++               } catch (Exception ex) {
++                  task.cancel();
++                  this.plugin.logException(ex);
++                  break;
+                }
+             }
+-         })
+-         .runTaskTimer(this.plugin, 0L, 40L);
++         },
++         1L,
++         40L
++      );
+    }
+ 
+-   private void sendActionBar(Player var1, String var2) {
++   private void sendActionBar(Player player, String message) {
+       if (this.actionBarsSupported) {
+          try {
+-            this.plugin.versionMgr.getSpigotUtils().sendActionBar(var1, var2);
+-         } catch (VersionNotSupportedException var5) {
+-            try {
+-               this.sendActionBarPacket(var1, var2);
+-            } catch (VersionNotSupportedException var4) {
+-               this.plugin.log(Level.WARNING, "Couldn't send an action bar to '" + var1.getName() + "' since no method of doing so is available.");
+-               this.actionBarsSupported = false;
+-            }
++            this.plugin.versionMgr.getSpigotUtils().sendActionBar(player, message);
++         } catch (VersionNotSupportedException ex) {
++            this.plugin.log(Level.WARNING, "Couldn't send an action bar to '" + player.getName() + "' since no method of doing so is available.");
++            this.actionBarsSupported = false;
+          }
+       }
+    }
+ 
+-   private void sendActionBarPacket(Player var1, String var2) {
+-      if (this.plugin.versionMgr.isOneDotXOrHigher(8) && !this.plugin.versionMgr.isOneDotXOrHigher(17)) {
+-         String var3 = "{\"text\": \"" + ChatColor.translateAlternateColorCodes('&', var2) + "\"}";
+-         WrappedChatComponent var4 = WrappedChatComponent.fromJson(var3);
+-         PacketContainer var5 = new PacketContainer(Server.CHAT);
+-         var5.getChatComponents().write(0, var4);
+-         if (this.plugin.versionMgr.isOneDotXOrHigher(12)) {
+-            try {
+-               var5.getChatTypes().write(0, ChatType.GAME_INFO);
+-            } catch (NoSuchMethodError var8) {
+-               var1.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText("PremiumVanish: Please update ProtocolLib"));
+-            }
+-         } else {
+-            var5.getBytes().write(0, (byte)2);
+-         }
+ 
+-         try {
+-            ProtocolLibrary.getProtocolManager().sendServerPacket(var1, var5);
+-         } catch (Exception var7) {
+-            throw new RuntimeException("Cannot send packet " + var5, var7);
+-         }
+-      } else {
+-         throw new VersionNotSupportedException();
++   public void cancelTask() {
++      if (this.updateTask != null) {
++         this.updateTask.cancel();
+       }
+    }
+ 

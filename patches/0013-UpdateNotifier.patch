@@ -1,0 +1,93 @@
+Subject: UpdateNotifier: version-check timer to AsyncScheduler; join notify to entity scheduler
+
+BukkitRunnable async timer + sync notify throw on Folia. The version fetch now runs on Bukkit.getAsyncScheduler().runAtFixedRate (24000 ticks = 1200000 ms, stored as ScheduledTask checkTask), the outdated-notify hop runs on the global region scheduler, and the join notify runs on the joining player's entity scheduler (2 ticks). Renamed var1x to joinEvent in the join listener. MIGRATE: async timer + sync hops.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/net/UpdateNotifier.java b/de/myzelyam/premiumvanish/bukkit/net/UpdateNotifier.java
+--- a/de/myzelyam/premiumvanish/bukkit/net/UpdateNotifier.java
++++ b/de/myzelyam/premiumvanish/bukkit/net/UpdateNotifier.java
+@@ -6,22 +6,22 @@
+ import java.net.URL;
+ import java.util.HashSet;
+ import java.util.Set;
++import java.util.concurrent.TimeUnit;
+ import java.util.UUID;
+ import java.util.logging.Level;
+ import javax.net.ssl.HttpsURLConnection;
+ import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.Listener;
+ import org.bukkit.event.player.PlayerJoinEvent;
+-import org.bukkit.scheduler.BukkitRunnable;
+-import org.bukkit.scheduler.BukkitTask;
+ 
+ public class UpdateNotifier {
+    private static final long CHECK_INTERVAL = 24000L;
+    private final PremiumVanish plugin;
+    private final String currentVersion;
+-   private final BukkitTask checkTask;
++   private final ScheduledTask checkTask;
+    private final Set<UUID> notifiedPlayers = new HashSet<>();
+    private volatile String latestVersion;
+    private boolean notifiedConsole = false;
+@@ -32,14 +32,17 @@
+       this.checkTask = this.start();
+       Bukkit.getPluginManager().registerEvents(new Listener() {
+          @EventHandler
+-         public void onJoin(final PlayerJoinEvent var1x) {
+-            (new BukkitRunnable() {
+-               public void run() {
++         public void onJoin(final PlayerJoinEvent joinEvent) {
++            joinEvent.getPlayer().getScheduler().runDelayed(
++               UpdateNotifier.this.plugin,
++               task -> {
+                   if (!UpdateNotifier.this.isUpToDate()) {
+-                     UpdateNotifier.this.notifyPlayer(var1x.getPlayer());
++                     UpdateNotifier.this.notifyPlayer(joinEvent.getPlayer());
+                   }
+-               }
+-            }).runTaskLater(var1, 2L);
++               },
++               null,
++               2L
++            );
+          }
+       }, var1);
+    }
+@@ -86,29 +89,24 @@
+       }
+    }
+ 
+-   private BukkitTask start() {
++   private ScheduledTask start() {
+       if (this.checkTask != null) {
+          throw new IllegalStateException("Task is already running");
+       } else {
+-         return (new BukkitRunnable() {
+-               public void run() {
++         return Bukkit.getAsyncScheduler().runAtFixedRate(this.plugin, task -> {
+                   String var1 = UpdateNotifier.this.fetchLatestVersion();
+                   UpdateNotifier.this.latestVersion = var1.equals("Error")
+                      ? (UpdateNotifier.this.latestVersion == null ? UpdateNotifier.this.currentVersion : UpdateNotifier.this.latestVersion)
+                      : var1;
+                   if (!UpdateNotifier.this.isUpToDate()) {
+-                     (new BukkitRunnable() {
+-                        public void run() {
++                     Bukkit.getGlobalRegionScheduler().run(UpdateNotifier.this.plugin, scheduledTask -> {
+                            UpdateNotifier.this.notifyConsole();
+                            if (UpdateNotifier.this.plugin.settings.getBoolean("MiscellaneousOptions.UpdateChecker.NotifyAdmins")) {
+                               UpdateNotifier.this.notifyAdmins();
+                            }
+-                        }
+-                     }).runTask(UpdateNotifier.this.plugin);
++                     });
+                   }
+-               }
+-            })
+-            .runTaskTimerAsynchronously(this.plugin, 0L, 24000L);
++            }, 50L, 1200000L, TimeUnit.MILLISECONDS);
+       }
+    }
+ 

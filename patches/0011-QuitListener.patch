@@ -1,0 +1,127 @@
+Subject: QuitListener: quit cleanup delays to GlobalRegionScheduler; refresh async
+
+Post-quit cleanup ran through BukkitRunnable (throws on Folia). The showInTab reset and vanish-player removal (both global state, player already gone) now run on Bukkit.getGlobalRegionScheduler().runDelayed with the original 5-tick delay; the player-count refresh uses Bukkit.getAsyncScheduler().runNow. Renamed var5/var7/var8 in execute(). MIGRATE: sync delays -> global region scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/listeners/QuitListener.java b/de/myzelyam/premiumvanish/bukkit/listeners/QuitListener.java
+--- a/de/myzelyam/premiumvanish/bukkit/listeners/QuitListener.java
++++ b/de/myzelyam/premiumvanish/bukkit/listeners/QuitListener.java
+@@ -13,7 +13,6 @@
+ import org.bukkit.event.Listener;
+ import org.bukkit.event.player.PlayerQuitEvent;
+ import org.bukkit.plugin.EventExecutor;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class QuitListener implements EventExecutor, Listener {
+    private final PremiumVanish plugin;
+@@ -23,30 +22,30 @@
+       this.plugin = var1;
+    }
+ 
+-   public void execute(Listener var1, Event var2) {
++   public void execute(Listener listener, Event event) {
+       try {
+-         if (var2 instanceof PlayerQuitEvent) {
+-            PlayerQuitEvent var3 = (PlayerQuitEvent)var2;
++         if (event instanceof PlayerQuitEvent) {
++            PlayerQuitEvent quitEvent = (PlayerQuitEvent)event;
+             FileConfiguration var4 = this.plugin.getConfig();
+-            final Player var5 = var3.getPlayer();
+-            if (this.plugin.vanishStateMgr.isOnlineVanished(var5.getUniqueId())) {
++            final Player player = quitEvent.getPlayer();
++            if (this.plugin.vanishStateMgr.isOnlineVanished(player.getUniqueId())) {
+                if (this.plugin.actionbarMgr != null && this.plugin.settings.getBoolean("MessageOptions.DisplayActionBar")) {
+-                  this.plugin.actionbarMgr.removeActionBar(var5);
++                  this.plugin.actionbarMgr.removeActionBar(player);
+                }
+ 
+                boolean var6 = false;
+-               boolean var7 = this.plugin.settings.getBoolean("VanishStateFeatures.ReappearOnQuit") && !var5.hasPermission("pv.bypassreappearonquit");
+-               if (var7
++               boolean reappearOnQuit = this.plugin.settings.getBoolean("VanishStateFeatures.ReappearOnQuit") && !player.hasPermission("pv.bypassreappearonquit");
++               if (reappearOnQuit
+                   || this.plugin.settings.getBoolean("VanishStateFeatures.CheckPermissionOnQuit")
+-                     && !CommandAction.VANISH_SELF.checkPermission(var5, this.plugin)) {
+-                  this.plugin.vanishStateMgr.setStateVanished(var5.getUniqueId(), var5.getName(), false, null, null);
++                     && !CommandAction.VANISH_SELF.checkPermission(player, this.plugin)) {
++                  this.plugin.vanishStateMgr.setStateVanished(player.getUniqueId(), player.getName(), false, null, null);
+ 
+                   try {
+-                     this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(var5, true);
+-                  } catch (VersionNotSupportedException var9) {
++                     this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(player, true);
++                  } catch (Exception ignoredException) {
+                   }
+ 
+-                  this.adjustGameMode(var5);
++                  this.adjustGameMode(player);
+                   if (!var4.getBoolean("MessageOptions.ReappearOnQuitHideLeaveMsg")
+                      && !var4.getBoolean("MessageOptions.MessagesOnJoinQuit.ReappearOnQuitHideMessage")) {
+                      var6 = true;
+@@ -58,44 +57,46 @@
+                      var4.getBoolean("MessageOptions.HideRealJoinQuitMessages")
+                         || this.plugin.settings.getBoolean("MessageOptions.MessagesOnJoinQuit.HideRealJoinQuitMessages")
+                   )) {
+-                  var3.setQuitMessage(null);
+-                  Broadcast.announceSilentQuit(var5, this.plugin);
++                  quitEvent.setQuitMessage(null);
++                  Broadcast.announceSilentQuit(player, this.plugin);
+                }
+ 
+-               this.plugin.teamMgr.setCanPush(var5);
+-               this.plugin.vanishStateMgr.setOnlineVanishedState(var5.getUniqueId(), false);
++               this.plugin.teamMgr.setCanPush(player);
++               this.plugin.vanishStateMgr.setOnlineVanishedState(player.getUniqueId(), false);
+                if (var4.getBoolean("InvisibilityFeatures.ResetShowInTabOnQuit", true)) {
+-                  (new BukkitRunnable() {
+-                     public void run() {
+-                        if (QuitListener.this.plugin.playerData.getBoolean("PlayerData." + var5.getUniqueId() + ".showInTab", false)) {
+-                           QuitListener.this.plugin.playerData.set("PlayerData." + var5.getUniqueId() + ".showInTab", false);
++                  Bukkit.getGlobalRegionScheduler().runDelayed(
++                     this.plugin,
++                     task -> {
++                        if (QuitListener.this.plugin.playerData.getBoolean("PlayerData." + player.getUniqueId() + ".showInTab", false)) {
++                           QuitListener.this.plugin.playerData.set("PlayerData." + player.getUniqueId() + ".showInTab", false);
+                            QuitListener.this.plugin.playerDataFile.save();
+                         }
+-                     }
+-                  }).runTaskLater(this.plugin, 5L);
++                     },
++                     5L
++                  );
+                }
+ 
+                if (this.plugin.optionMgr != null) {
+-                  this.plugin.optionMgr.getCache().remove(var5.getUniqueId());
++                  this.plugin.optionMgr.getCache().remove(player.getUniqueId());
+                }
+ 
+-               VanishPlayer var8 = this.plugin.getVanishPlayer(var5);
+-               if (!var8.hasItemPickUpsEnabled()) {
+-                  var8.setNoItemPickUpsAfterQuit(true);
++               VanishPlayer vanishPlayer = this.plugin.getVanishPlayer(player);
++               if (!vanishPlayer.hasItemPickUpsEnabled()) {
++                  vanishPlayer.setNoItemPickUpsAfterQuit(true);
+                }
+             }
+ 
+             long var11 = System.currentTimeMillis();
+             if (var11 - this.lastPlayerCountRefresh >= 1000L) {
+                this.lastPlayerCountRefresh = var11;
+-               Bukkit.getScheduler().runTaskAsynchronously(this.plugin, () -> this.plugin.getPlaceholderMgr().refreshServerPlayerCountByVanishLevelMap());
++               Bukkit.getAsyncScheduler().runNow(this.plugin, task -> this.plugin.getPlaceholderMgr().refreshServerPlayerCountByVanishLevelMap());
+             }
+ 
+-            (new BukkitRunnable() {
+-               public void run() {
+-                  QuitListener.this.plugin.removeVanishPlayer(QuitListener.this.plugin.getVanishPlayer(var5));
+-               }
+-            }).runTaskLater(this.plugin, 5L);
++            Bukkit.getGlobalRegionScheduler().runDelayed(
++               this.plugin,
++               task -> QuitListener.this.plugin.removeVanishPlayer(QuitListener.this.plugin.getVanishPlayer(player)),
++               5L
++            );
+          }
+       } catch (Exception var10) {
+          this.plugin.logException(var10);

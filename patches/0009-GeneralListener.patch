@@ -1,0 +1,68 @@
+Subject: GeneralListener: post-reappear tracking to ScheduledTask on player entity scheduler
+
+postReappearMap held BukkitTask from BukkitRunnable.runTaskLater (throws on Folia). Values are now ScheduledTask from the player's entity scheduler runDelayed (disableTicks * 20 ticks), cancelled via ScheduledTask.cancel(). Renamed var1-var4 in onReappear. MIGRATE: BukkitTask -> ScheduledTask.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/listeners/GeneralListener.java b/de/myzelyam/premiumvanish/bukkit/listeners/GeneralListener.java
+--- a/de/myzelyam/premiumvanish/bukkit/listeners/GeneralListener.java
++++ b/de/myzelyam/premiumvanish/bukkit/listeners/GeneralListener.java
+@@ -7,6 +7,7 @@
+ import java.util.Iterator;
+ import java.util.Map;
+ import java.util.UUID;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.Bukkit;
+ import org.bukkit.GameMode;
+ import org.bukkit.Location;
+@@ -31,13 +32,11 @@
+ import org.bukkit.event.player.PlayerTeleportEvent;
+ import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+ import org.bukkit.projectiles.ProjectileSource;
+-import org.bukkit.scheduler.BukkitRunnable;
+-import org.bukkit.scheduler.BukkitTask;
+ 
+ public class GeneralListener implements Listener {
+    private final PremiumVanish plugin;
+    private final FileConfiguration config;
+-   private final Map<UUID, BukkitTask> postReappearMap = new HashMap<>();
++   private final Map<UUID, ScheduledTask> postReappearMap = new HashMap<>();
+ 
+    public GeneralListener(PremiumVanish var1) {
+       this.plugin = var1;
+@@ -45,20 +44,24 @@
+    }
+ 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+-   public void onReappear(PlayerShowEvent var1) {
+-      Player var2 = var1.getPlayer();
+-      final UUID var3 = var2.getUniqueId();
+-      int var4 = this.config.getInt("InvisibilityFeatures.DisableEnvironmentalDamageAfterReappear");
+-      if (var4 > 0) {
+-         if (this.postReappearMap.containsKey(var3)) {
+-            this.postReappearMap.get(var3).cancel();
++   public void onReappear(PlayerShowEvent event) {
++      Player player = event.getPlayer();
++      final UUID playerId = player.getUniqueId();
++      int disableTicks = this.config.getInt("InvisibilityFeatures.DisableEnvironmentalDamageAfterReappear");
++      if (disableTicks > 0) {
++         if (this.postReappearMap.containsKey(playerId)) {
++            this.postReappearMap.get(playerId).cancel();
+          }
+ 
+-         this.postReappearMap.put(var3, (new BukkitRunnable() {
+-            public void run() {
+-               GeneralListener.this.postReappearMap.remove(var3);
+-            }
+-         }).runTaskLater(this.plugin, var4 * 20));
++         this.postReappearMap.put(
++            playerId,
++            player.getScheduler().runDelayed(
++               this.plugin,
++               task -> GeneralListener.this.postReappearMap.remove(playerId),
++               null,
++               disableTicks * 20L
++            )
++         );
+       }
+    }
+ 

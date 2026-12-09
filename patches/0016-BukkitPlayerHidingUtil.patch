@@ -1,0 +1,54 @@
+Subject: BukkitPlayerHidingUtil: hide/show on the viewer's entity scheduler
+
+Player.hidePlayer/showPlayer must run on the viewer's region thread on Folia; callers arrive from arbitrary threads (commands, events, async callbacks). Both wrappers now hop to viewer.getScheduler() before touching visibility, skipping offline viewers. This is the single funnel for PreventionHider (the hider active without ProtocolLib). Renamed params to target/viewer/plugin.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/utils/BukkitPlayerHidingUtil.java b/de/myzelyam/premiumvanish/bukkit/utils/BukkitPlayerHidingUtil.java
+--- a/de/myzelyam/premiumvanish/bukkit/utils/BukkitPlayerHidingUtil.java
++++ b/de/myzelyam/premiumvanish/bukkit/utils/BukkitPlayerHidingUtil.java
+@@ -7,23 +7,31 @@
+    private BukkitPlayerHidingUtil() {
+    }
+ 
+-   public static void hidePlayer(Player var0, Player var1, PremiumVanish var2) {
+-      if (isNewPlayerHidingAPIActivated(var2)) {
+-         var1.hidePlayer(var2, var0);
+-      } else {
+-         var1.hidePlayer(var0);
+-      }
++   public static void hidePlayer(Player target, Player viewer, PremiumVanish plugin) {
++      viewer.getScheduler().run(plugin, task -> {
++         if (viewer.isOnline()) {
++            if (isNewPlayerHidingAPIActivated(plugin)) {
++               viewer.hidePlayer(plugin, target);
++            } else {
++               viewer.hidePlayer(target);
++            }
++         }
++      }, null);
+    }
+ 
+-   public static void showPlayer(Player var0, Player var1, PremiumVanish var2) {
+-      if (isNewPlayerHidingAPIActivated(var2)) {
+-         var1.showPlayer(var2, var0);
+-      } else {
+-         var1.showPlayer(var0);
+-      }
++   public static void showPlayer(Player target, Player viewer, PremiumVanish plugin) {
++      viewer.getScheduler().run(plugin, task -> {
++         if (viewer.isOnline()) {
++            if (isNewPlayerHidingAPIActivated(plugin)) {
++               viewer.showPlayer(plugin, target);
++            } else {
++               viewer.showPlayer(target);
++            }
++         }
++      }, null);
+    }
+ 
+-   public static boolean isNewPlayerHidingAPIActivated(PremiumVanish var0) {
+-      return var0.versionMgr.is_1_19_3_OrHigher();
++   public static boolean isNewPlayerHidingAPIActivated(PremiumVanish plugin) {
++      return plugin.versionMgr.is_1_19_3_OrHigher();
+    }
+ }

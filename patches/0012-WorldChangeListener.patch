@@ -1,0 +1,62 @@
+Subject: WorldChangeListener: reappear/gamemode reapply to player entity scheduler
+
+The 1-tick delayed reappear check used BukkitRunnable (throws on Folia); it now runs on the changing player's entity scheduler because it mutates that player's vanish state, gamemode and flight. Renamed var1/var2/var3 in onWorldChange. MIGRATE: sync delay -> entity scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/listeners/WorldChangeListener.java b/de/myzelyam/premiumvanish/bukkit/listeners/WorldChangeListener.java
+--- a/de/myzelyam/premiumvanish/bukkit/listeners/WorldChangeListener.java
++++ b/de/myzelyam/premiumvanish/bukkit/listeners/WorldChangeListener.java
+@@ -8,7 +8,6 @@
+ import org.bukkit.event.EventPriority;
+ import org.bukkit.event.Listener;
+ import org.bukkit.event.player.PlayerChangedWorldEvent;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class WorldChangeListener implements Listener {
+    private final PremiumVanish plugin;
+@@ -18,27 +17,29 @@
+    }
+ 
+    @EventHandler(priority = EventPriority.MONITOR)
+-   public void onWorldChange(PlayerChangedWorldEvent var1) {
++   public void onWorldChange(PlayerChangedWorldEvent event) {
+       try {
+-         final Player var2 = var1.getPlayer();
+-         if (!this.plugin.vanishStateMgr.isOnlineVanished(var2.getUniqueId())) {
++         final Player player = event.getPlayer();
++         if (!this.plugin.vanishStateMgr.isOnlineVanished(player.getUniqueId())) {
+             return;
+          }
+ 
+-         (new BukkitRunnable() {
+-               public void run() {
+-                  if (WorldChangeListener.this.plugin.settings.getBoolean("VanishStateFeatures.ReappearOnWorldChange")
+-                     || WorldChangeListener.this.plugin.settings.getBoolean("VanishStateFeatures.CheckPermissionOnWorldChange")
+-                        && !CommandAction.VANISH_SELF.checkPermission(var2, WorldChangeListener.this.plugin)) {
+-                     WorldChangeListener.this.plugin.visibilityChanger.showPlayer(var2);
+-                  }
+-
+-                  WorldChangeListener.this.adjustGameModeAndFly(var2);
++         player.getScheduler().runDelayed(
++            this.plugin,
++            task -> {
++               if (WorldChangeListener.this.plugin.settings.getBoolean("VanishStateFeatures.ReappearOnWorldChange")
++                  || WorldChangeListener.this.plugin.settings.getBoolean("VanishStateFeatures.CheckPermissionOnWorldChange")
++                     && !CommandAction.VANISH_SELF.checkPermission(player, WorldChangeListener.this.plugin)) {
++                  WorldChangeListener.this.plugin.visibilityChanger.showPlayer(player);
+                }
+-            })
+-            .runTaskLater(this.plugin, 1L);
+-      } catch (Exception var3) {
+-         this.plugin.logException(var3);
++
++               WorldChangeListener.this.adjustGameModeAndFly(player);
++            },
++            null,
++            1L
++         );
++      } catch (Exception ex) {
++         this.plugin.logException(ex);
+       }
+    }
+ 

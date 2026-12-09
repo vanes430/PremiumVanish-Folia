@@ -1,0 +1,26 @@
+Subject: Feature: delay() helper now uses GlobalRegionScheduler
+
+Feature.delay used Bukkit.getScheduler().runTaskLater, which throws on Folia. It now schedules on Bukkit.getGlobalRegionScheduler().runDelayed with the minimum 1-tick delay. Renamed var1 to task in delay(). Only dormant (ProtocolLib-gated) callers used this helper on this server. MIGRATE: sync delay -> global region scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/features/Feature.java b/de/myzelyam/premiumvanish/bukkit/features/Feature.java
+--- a/de/myzelyam/premiumvanish/bukkit/features/Feature.java
++++ b/de/myzelyam/premiumvanish/bukkit/features/Feature.java
+@@ -2,6 +2,7 @@
+ 
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+ import org.bukkit.event.Listener;
++import org.bukkit.Bukkit;
+ 
+ public abstract class Feature implements Listener {
+    protected final PremiumVanish plugin;
+@@ -18,7 +19,7 @@
+ 
+    public abstract boolean isActive();
+ 
+-   protected void delay(Runnable var1) {
+-      this.plugin.getServer().getScheduler().runTaskLater(this.plugin, var1, 1L);
++   protected void delay(Runnable task) {
++      Bukkit.getGlobalRegionScheduler().runDelayed(this.plugin, scheduledTask -> task.run(), 1L);
+    }
+ }

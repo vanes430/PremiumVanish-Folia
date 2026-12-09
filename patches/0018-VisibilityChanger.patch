@@ -1,0 +1,209 @@
+Subject: VisibilityChanger: DB-failure rollback delay to target entity scheduler
+
+The all-or-nothing DB failure rollback scheduled showPlayer through BukkitRunnable.runTaskLater (throws on Folia). It now runs on the target player's entity scheduler with the original 1-tick delay because showPlayer mutates that player's visibility state. Renamed obfuscated locals in hidePlayer (targetPlayer/causedByName/silent/showInTab/updateDatabase/hideEvent/silentFlag/viewer/gamemode vars and lambda params). MIGRATE: sync delay -> entity scheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/visibility/VisibilityChanger.java b/de/myzelyam/premiumvanish/bukkit/visibility/VisibilityChanger.java
+--- a/de/myzelyam/premiumvanish/bukkit/visibility/VisibilityChanger.java
++++ b/de/myzelyam/premiumvanish/bukkit/visibility/VisibilityChanger.java
+@@ -17,7 +17,6 @@
+ import org.bukkit.entity.Creature;
+ import org.bukkit.entity.Player;
+ import org.bukkit.metadata.FixedMetadataValue;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class VisibilityChanger {
+    private final PlayerHider hider;
+@@ -55,119 +54,120 @@
+       this.showPlayer(var1, var2, var3, var4, true);
+    }
+ 
+-   private void hidePlayer(Player var1, @Nullable String var2, boolean var3, boolean var4, boolean var5) {
++   private void hidePlayer(Player targetPlayer, @Nullable String causedByName, boolean silent, boolean showInTab, boolean updateDatabase) {
+       try {
+-         Validation.checkNotNull("The player cannot be null!", var1);
+-         if (this.plugin.vanishStateMgr.isOnlineVanished(var1.getUniqueId())) {
+-            this.plugin.log(Level.WARNING, "Failed to hide " + var1.getName() + " since that player is already invisible.");
++         Validation.checkNotNull("The player cannot be null!", targetPlayer);
++         if (this.plugin.vanishStateMgr.isOnlineVanished(targetPlayer.getUniqueId())) {
++            this.plugin.log(Level.WARNING, "Failed to hide " + targetPlayer.getName() + " since that player is already invisible.");
+             return;
+          }
+ 
+-         PlayerHideEvent var6 = new PlayerHideEvent(var1, var3);
+-         this.plugin.getServer().getPluginManager().callEvent(var6);
+-         if (var6.isCancelled()) {
++         PlayerHideEvent hideEvent = new PlayerHideEvent(targetPlayer, silent);
++         this.plugin.getServer().getPluginManager().callEvent(hideEvent);
++         if (hideEvent.isCancelled()) {
+             return;
+          }
+ 
+-         var3 = var6.isSilent();
+-         if (var4 != this.plugin.playerData.getBoolean("PlayerData." + var1.getUniqueId() + ".showInTab", false)) {
+-            this.plugin.playerData.set("PlayerData." + var1.getUniqueId() + ".showInTab", var4);
++         silent = hideEvent.isSilent();
++         if (showInTab != this.plugin.playerData.getBoolean("PlayerData." + targetPlayer.getUniqueId() + ".showInTab", false)) {
++            this.plugin.playerData.set("PlayerData." + targetPlayer.getUniqueId() + ".showInTab", showInTab);
+             this.plugin.playerDataFile.save();
+          }
+ 
+-         if (var5) {
+-            boolean var7 = var3;
+-            this.plugin.vanishStateMgr.setStateVanished(var1.getUniqueId(), var1.getName(), true, var4x -> {
+-               Object var5x = var2 == null ? var1 : (Bukkit.getPlayer(var2) == null ? Bukkit.getConsoleSender() : Bukkit.getPlayer(var2));
+-               this.plugin.sendMessage((CommandSender)var5x, "NoDatabaseConnection", var5x);
+-               this.plugin.log(Level.WARNING, "Failed to update database for vanish state; please check your database connection: " + var4x.getMessage());
+-               (new BukkitRunnable() {
+-                  public void run() {
+-                     VisibilityChanger.this.showPlayer(var1, var2, var7, false);
+-                  }
+-               }).runTaskLater(this.plugin, 1L);
+-            }, var2);
+-         }
+-
+-         this.plugin.vanishStateMgr.setOnlineVanishedState(var1.getUniqueId(), true);
+-         this.plugin.getPlaceholderMgr().freezePlayerCount(var1);
+-         if (!var4) {
+-            var1.setMetadata("vanished", new FixedMetadataValue(this.plugin, true));
+-         }
+-
+-         for (Player var8 : Bukkit.getOnlinePlayers()) {
+-            if (!this.plugin.hasPermissionToSee(var8, var1)) {
+-               this.plugin.visibilityChanger.getHider().setHidden(var1, var8, true);
++         if (updateDatabase) {
++            boolean silentFlag = silent;
++            this.plugin.vanishStateMgr.setStateVanished(targetPlayer.getUniqueId(), targetPlayer.getName(), true, failure -> {
++               Object messageSender = causedByName == null ? targetPlayer : (Bukkit.getPlayer(causedByName) == null ? Bukkit.getConsoleSender() : Bukkit.getPlayer(causedByName));
++               this.plugin.sendMessage((CommandSender)messageSender, "NoDatabaseConnection", messageSender);
++               this.plugin.log(Level.WARNING, "Failed to update database for vanish state; please check your database connection: " + failure.getMessage());
++               targetPlayer.getScheduler().runDelayed(
++                  this.plugin,
++                  task -> VisibilityChanger.this.showPlayer(targetPlayer, causedByName, silentFlag, false),
++                  null,
++                  1L
++               );
++            }, causedByName);
++         }
++
++         this.plugin.vanishStateMgr.setOnlineVanishedState(targetPlayer.getUniqueId(), true);
++         this.plugin.getPlaceholderMgr().freezePlayerCount(targetPlayer);
++         if (!showInTab) {
++            targetPlayer.setMetadata("vanished", new FixedMetadataValue(this.plugin, true));
++         }
++
++         for (Player viewer : Bukkit.getOnlinePlayers()) {
++            if (!this.plugin.hasPermissionToSee(viewer, targetPlayer)) {
++               this.plugin.visibilityChanger.getHider().setHidden(targetPlayer, viewer, true);
+             }
+          }
+ 
+-         if (this.config.getBoolean("SurvivalFriendlyFeatures.Fly.Enable") && var1.hasPermission("pv.fly")) {
+-            var1.setAllowFlight(true);
++         if (this.config.getBoolean("SurvivalFriendlyFeatures.Fly.Enable") && targetPlayer.hasPermission("pv.fly")) {
++            targetPlayer.setAllowFlight(true);
+          }
+ 
+          if (this.plugin.actionbarMgr != null && this.config.getBoolean("MessageOptions.DisplayActionBar")) {
+-            this.plugin.actionbarMgr.addActionBar(var1);
++            this.plugin.actionbarMgr.addActionBar(targetPlayer);
+          }
+ 
+-         if (var2 == null) {
+-            this.plugin.sendMessage(var1, "OnVanish", var1);
++         if (causedByName == null) {
++            this.plugin.sendMessage(targetPlayer, "OnVanish", targetPlayer);
+          } else {
+-            this.plugin.sendMessage(var1, "OnVanishCausedByOtherPlayer", var1, var2);
++            this.plugin.sendMessage(targetPlayer, "OnVanishCausedByOtherPlayer", targetPlayer, causedByName);
+          }
+ 
+-         if (var3) {
+-            this.plugin.sendMessage(var1, "AppliedSilentFlag", var1);
++         if (silent) {
++            this.plugin.sendMessage(targetPlayer, "AppliedSilentFlag", targetPlayer);
+          }
+ 
+-         if (var4) {
+-            this.plugin.sendMessage(var1, "AppliedShowInTabFlag", var1);
++         if (showInTab) {
++            this.plugin.sendMessage(targetPlayer, "AppliedShowInTabFlag", targetPlayer);
+          }
+ 
+          try {
+-            this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(var1, false);
+-         } catch (VersionNotSupportedException var11) {
++            this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(targetPlayer, false);
++         } catch (Exception collideException) {
+          }
+ 
+-         this.plugin.scoreboardMgr.getScoreboard(var1);
+-         this.plugin.teamMgr.setCantPush(var1);
++         this.plugin.scoreboardMgr.getScoreboard(targetPlayer);
++         this.plugin.teamMgr.setCantPush(targetPlayer);
+          if (this.plugin.useMySQL && !this.dontSendPluginMsgFlag) {
+-            this.plugin.pluginMessageMgr.sendOnlineVanishToProxy(var1.getUniqueId(), null, var1);
++            this.plugin.pluginMessageMgr.sendOnlineVanishToProxy(targetPlayer.getUniqueId(), null, targetPlayer);
+          }
+ 
+-         String var15;
+-         if (this.config.get("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + var1.getWorld().getName()) != null) {
+-            var15 = this.config.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + var1.getWorld().getName());
++         String vanishGameMode;
++         if (this.config.get("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + targetPlayer.getWorld().getName()) != null) {
++            vanishGameMode = this.config.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + targetPlayer.getWorld().getName());
+          } else {
+-            var15 = this.config.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish.Default");
++            vanishGameMode = this.config.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish.Default");
+          }
+ 
+-         boolean var16 = !this.config.getBoolean("SurvivalFriendlyFeatures.GameMode.RequirePermission", false) || var1.hasPermission("pv.gamemode");
+-         if (var15 != null && var16 && !var15.equalsIgnoreCase("KEEP")) {
++         boolean canChangeGameMode = !this.config.getBoolean("SurvivalFriendlyFeatures.GameMode.RequirePermission", false) || targetPlayer.hasPermission("pv.gamemode");
++         if (vanishGameMode != null && canChangeGameMode && !vanishGameMode.equalsIgnoreCase("KEEP")) {
+             try {
+-               var1.setGameMode(GameMode.valueOf(var15));
+-            } catch (IllegalArgumentException | NullPointerException var10) {
++               targetPlayer.setGameMode(GameMode.valueOf(vanishGameMode));
++            } catch (IllegalArgumentException | NullPointerException gameModeException) {
+             }
+          }
+ 
+          if (this.config.getBoolean("InvisibilityFeatures.SetSleepingIgnored")) {
+-            var1.setSleepingIgnored(true);
++            targetPlayer.setSleepingIgnored(true);
+          }
+ 
+          if (this.config.getBoolean("InvisibilityFeatures.DisableMobTarget")) {
+-            var1.getWorld()
++            targetPlayer.getWorld()
+                .getEntities()
+                .stream()
+                .filter(var0 -> var0 instanceof Creature)
+                .map(var0 -> (Creature)var0)
+                .filter(var0 -> var0.getTarget() != null)
+-               .filter(var1x -> var1.getUniqueId().equals(var1x.getTarget().getUniqueId()))
++               .filter(creature -> targetPlayer.getUniqueId().equals(creature.getTarget().getUniqueId()))
+                .forEach(var0 -> var0.setTarget(null));
+          }
+ 
+-         PostPlayerHideEvent var9 = new PostPlayerHideEvent(var1, var3);
+-         this.plugin.getServer().getPluginManager().callEvent(var9);
+-      } catch (Exception var12) {
+-         this.plugin.logException(var12);
++         PostPlayerHideEvent postHideEvent = new PostPlayerHideEvent(targetPlayer, silent);
++         this.plugin.getServer().getPluginManager().callEvent(postHideEvent);
++      } catch (Exception hideException) {
++         this.plugin.logException(hideException);
+       }
+    }
+ 
+@@ -222,7 +222,7 @@
+ 
+          try {
+             this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(var1, true);
+-         } catch (VersionNotSupportedException var12) {
++         } catch (Exception ignoredCollideException) {
+          }
+ 
+          if (this.plugin.useMySQL && !this.dontSendPluginMsgFlag) {

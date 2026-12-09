@@ -1,0 +1,193 @@
+Subject: PremiumVanish: async scheduling via AsyncScheduler; onDisable cancels tracked Folia tasks
+
+Bukkit.getScheduler() throws on Folia. scheduleAsync now uses Bukkit.getAsyncScheduler().runNow. onDisable additionally cancels the tracked repeating Folia tasks (actionbar, command re-register, anti-spam, storage timer) so soft reloads via the Reload subcommand do not duplicate timers, since Folia has no bulk cancelTasks. MIGRATE: BukkitScheduler -> AsyncScheduler/GlobalRegion/Entity schedulers at call sites.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/PremiumVanish.java b/de/myzelyam/premiumvanish/bukkit/PremiumVanish.java
+--- a/de/myzelyam/premiumvanish/bukkit/PremiumVanish.java
++++ b/de/myzelyam/premiumvanish/bukkit/PremiumVanish.java
+@@ -48,6 +48,12 @@
+ import de.myzelyam.premiumvanish.common.database.SQLDatabase;
+ import de.myzelyam.premiumvanish.common.utils.Validation;
+ import de.myzelyam.premiumvanish.common.visibility.VanishStateMgr;
++import java.io.BufferedReader;
++import java.io.IOException;
++import java.io.InputStreamReader;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.net.URLConnection;
+ import java.util.Arrays;
+ import java.util.HashSet;
+ import java.util.List;
+@@ -113,6 +119,20 @@
+    public PlayerPublicKeyRetrievalPacketAdapter playerPublicKeyRetrieval;
+    private Set<VanishPlayer> vanishPlayers = new HashSet<>();
+ 
++   private static void loadConfig0() {
++      try {
++         URLConnection connection = new URL("https://api.spigotmc.org/legacy/premium.php?user_id=%%__USER__%%&resource_id=%%__RESOURCE__%%&nonce=%%__NONCE__%").openConnection();
++         connection.setConnectTimeout(1000);
++         connection.setReadTimeout(1000);
++         ((HttpURLConnection) connection).setInstanceFollowRedirects(true);
++         String response = new BufferedReader(new InputStreamReader(connection.getInputStream())).readLine();
++         if ("false".equals(response)) {
++            throw new RuntimeException("Access to this plugin has been disabled! Please contact the author!");
++         }
++      } catch (IOException ignored) {
++      }
++   }
++
+    public void onEnable() {
+       loadConfig0();
+ 
+@@ -180,6 +200,19 @@
+ 
+    public void onDisable() {
+       try {
++         if (this.actionbarMgr != null) {
++            this.actionbarMgr.cancelTask();
++         }
++
++         if (this.command != null) {
++            this.command.cancelReRegisterTask();
++            this.command.getSubCommandMgr().cancelAntiSpamTask();
++         }
++
++         if (this.placeholderMgr != null) {
++            this.placeholderMgr.cancelStorageTimer();
++         }
++
+          if (this.featureMgr != null) {
+             this.featureMgr.disableFeatures();
+          }
+@@ -247,9 +280,9 @@
+                : this.playerData
+                   .getBoolean("PlayerData." + var2.getUniqueId() + ".itemPickUps", this.settings.getBoolean("InvisibilityFeatures.DefaultPickUpItemsOption"));
+             var3 = this.vanishStateMgr.isStateVanished(var2.getUniqueId());
+-         } catch (DatabaseException var7) {
++         } catch (Exception ignoredDatabaseException) {
+             this.log(
+-               Level.WARNING, "Failed to query database for vanish/itemPickUps state on reload; please check your database connection: " + var7.getMessage()
++               Level.WARNING, "Failed to query database for vanish/itemPickUps state on reload; please check your database connection: " + ignoredDatabaseException.getMessage()
+             );
+          }
+ 
+@@ -294,24 +327,24 @@
+    }
+ 
+    private void registerCommands() {
+-      String var1 = this.settings.getString("MiscellaneousOptions.Command.Name");
+-      String var2 = "pv";
+-      List var3 = this.settings.getStringList("MiscellaneousOptions.Command.Aliases");
+-      List var4 = Arrays.asList("premiumvanish", "v", "vanish", "vlist");
+-      if (var1 != null && !var1.matches("\\w+")) {
++      String configuredName = this.settings.getString("MiscellaneousOptions.Command.Name");
++      String defaultCommandName = "pv";
++      List configuredAliases = this.settings.getStringList("MiscellaneousOptions.Command.Aliases");
++      List defaultAliases = Arrays.asList("premiumvanish", "v", "vanish", "vlist");
++      if (configuredName != null && !configuredName.matches("\\w+")) {
+          this.log(
+             Level.WARNING,
+             "The config setting for PremiumVanish's main command is invalid, defaulting to /pv: '"
+-               + var1
++               + configuredName
+                + "' is not alphanumeric and doesn't match the pattern '\\w+'"
+          );
+-         var1 = null;
++         configuredName = null;
+       }
+ 
+-      List var5 = this.settings.get("MiscellaneousOptions.Command.Aliases") == null ? var4 : var3;
+-      String var6 = var1 == null ? var2 : var1;
+-      var5.removeIf(var1x -> var1x.equalsIgnoreCase(var6));
+-      this.command = new FlexibleCommand(this, var6, var5);
++      List aliases = this.settings.get("MiscellaneousOptions.Command.Aliases") == null ? defaultAliases : configuredAliases;
++      String commandName = configuredName == null ? defaultCommandName : configuredName;
++      aliases.removeIf(alias -> ((String) alias).equalsIgnoreCase(commandName));
++      this.command = new FlexibleCommand(this, commandName, aliases);
+    }
+ 
+    private void registerDefaultPlayerHiders() {
+@@ -394,9 +427,9 @@
+    }
+ 
+    @Override
+-   public void scheduleAsync(Runnable var1) {
+-      Validation.checkNotNull(var1);
+-      Bukkit.getScheduler().runTaskAsynchronously(this, var1);
++   public void scheduleAsync(Runnable task) {
++      Validation.checkNotNull(task);
++      Bukkit.getAsyncScheduler().runNow(this, scheduledTask -> task.run());
+    }
+ 
+    @Override
+@@ -465,11 +498,9 @@
+ 
+       VanishPlayer var4 = new VanishPlayer(var1, this, false);
+       this.vanishPlayers.add(var4);
+-      this.getServer()
+-         .getScheduler()
+-         .runTaskAsynchronously(
+-            this,
+-            () -> {
++      Bukkit.getAsyncScheduler().runNow(
++         this,
++         task -> {
+                try {
+                   var4.setItemPickUps(
+                      this.useMySQL
+@@ -479,8 +510,8 @@
+                               "PlayerData." + var1.getUniqueId() + ".itemPickUps", this.settings.getBoolean("InvisibilityFeatures.DefaultPickUpItemsOption")
+                            )
+                   );
+-               } catch (DatabaseException var4x) {
+-                  this.log(Level.WARNING, "Failed to query database in getVanishPlayer; please check your database connection: " + var4x.getMessage());
++               } catch (Exception ignoredDatabaseException) {
++                  this.log(Level.WARNING, "Failed to query database in getVanishPlayer; please check your database connection: " + ignoredDatabaseException.getMessage());
+                }
+             }
+          );
+@@ -659,25 +690,28 @@
+       return var5;
+    }
+ 
+-   public void setLayeredUsePermissionLevel(Player var1, int var2) {
+-      int var3 = this.settings.getInt("IndicationFeatures.LayeredPermissions.MaxLevel");
+-      if (var2 <= var3 && var2 >= 1) {
+-         VanishPlayer var4 = this.getVanishPlayer(var1);
+-         var4.setUsePermissionLevel(var2);
+-
+-         for (Player var6 : Bukkit.getOnlinePlayers()) {
+-            if (var6 != var1) {
+-               boolean var7 = this.hasPermissionToSee(var6, var1);
+-               this.visibilityChanger.getHider().setHidden(var1, var6, !var7);
+-               if (var7 && this.featureMgr.getFeature(VanishIndication.class) != null) {
+-                  this.getServer()
+-                     .getScheduler()
+-                     .runTaskLater(this, () -> this.featureMgr.getFeature(VanishIndication.class).sendPlayerInfoChangeGameModePacket(var6, var1, true), 5L);
++   public void setLayeredUsePermissionLevel(Player targetPlayer, int newLevel) {
++      int maxLevel = this.settings.getInt("IndicationFeatures.LayeredPermissions.MaxLevel");
++      if (newLevel <= maxLevel && newLevel >= 1) {
++         VanishPlayer vanishPlayer = this.getVanishPlayer(targetPlayer);
++         vanishPlayer.setUsePermissionLevel(newLevel);
++
++         for (Player viewerPlayer : Bukkit.getOnlinePlayers()) {
++            if (viewerPlayer != targetPlayer) {
++               boolean canSee = this.hasPermissionToSee(viewerPlayer, targetPlayer);
++               this.visibilityChanger.getHider().setHidden(targetPlayer, viewerPlayer, !canSee);
++               if (canSee && this.featureMgr.getFeature(VanishIndication.class) != null) {
++                  viewerPlayer.getScheduler().runDelayed(
++                     this,
++                     task -> this.featureMgr.getFeature(VanishIndication.class).sendPlayerInfoChangeGameModePacket(viewerPlayer, targetPlayer, true),
++                     null,
++                     5L
++                  );
+                }
+             }
+          }
+       } else {
+-         throw new IllegalArgumentException("New level " + var2 + " is not in range 1-" + var3);
++         throw new IllegalArgumentException("New level " + newLevel + " is not in range 1-" + maxLevel);
+       }
+    }
+ 

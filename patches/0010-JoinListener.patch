@@ -1,0 +1,160 @@
+Subject: JoinListener: join delays to joining player's entity scheduler; refresh async
+
+Delayed scoreboard/team setup and gamemode reapply used BukkitRunnable (throws on Folia); both now run on the joining player's entity scheduler with their original tick delays (5/1). The player-count refresh uses Bukkit.getAsyncScheduler().runNow. Renamed var4/var6/var11 in execute() and var1/var2/var3/var2x in adjustGameMode(). MIGRATE: sync delays -> entity scheduler, async refresh -> AsyncScheduler.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/listeners/JoinListener.java b/de/myzelyam/premiumvanish/bukkit/listeners/JoinListener.java
+--- a/de/myzelyam/premiumvanish/bukkit/listeners/JoinListener.java
++++ b/de/myzelyam/premiumvanish/bukkit/listeners/JoinListener.java
+@@ -10,7 +10,6 @@
+ import org.bukkit.event.Listener;
+ import org.bukkit.event.player.PlayerJoinEvent;
+ import org.bukkit.plugin.EventExecutor;
+-import org.bukkit.scheduler.BukkitRunnable;
+ 
+ public class JoinListener implements EventExecutor, Listener {
+    private final PremiumVanish plugin;
+@@ -20,69 +19,72 @@
+       this.plugin = var1;
+    }
+ 
+-   public void execute(Listener var1, Event var2) {
++   public void execute(Listener listener, Event event) {
+       try {
+-         if (var2 instanceof PlayerJoinEvent) {
+-            PlayerJoinEvent var3 = (PlayerJoinEvent)var2;
+-            final Player var4 = var3.getPlayer();
+-
+-            for (Player var6 : Bukkit.getOnlinePlayers()) {
+-               if (this.plugin.vanishStateMgr.isOnlineVanished(var6.getUniqueId()) && !this.plugin.hasPermissionToSee(var4, var6)) {
+-                  this.plugin.visibilityChanger.getHider().setHidden(var6, var4, true);
++         if (event instanceof PlayerJoinEvent) {
++            PlayerJoinEvent joinEvent = (PlayerJoinEvent)event;
++            final Player player = joinEvent.getPlayer();
++
++            for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
++               if (this.plugin.vanishStateMgr.isOnlineVanished(onlinePlayer.getUniqueId()) && !this.plugin.hasPermissionToSee(player, onlinePlayer)) {
++                  this.plugin.visibilityChanger.getHider().setHidden(onlinePlayer, player, true);
+                }
+             }
+ 
+-            if (this.plugin.vanishStateMgr.isOnlineVanished(var4.getUniqueId())) {
+-               for (Player var11 : Bukkit.getOnlinePlayers()) {
+-                  if (!this.plugin.hasPermissionToSee(var11, var4)) {
+-                     this.plugin.visibilityChanger.getHider().setHidden(var4, var11, true);
++            if (this.plugin.vanishStateMgr.isOnlineVanished(player.getUniqueId())) {
++               for (Player viewerPlayer : Bukkit.getOnlinePlayers()) {
++                  if (!this.plugin.hasPermissionToSee(viewerPlayer, player)) {
++                     this.plugin.visibilityChanger.getHider().setHidden(player, viewerPlayer, true);
+                   }
+                }
+ 
+                if (this.plugin.settings.getBoolean("MessageOptions.HideRealJoinQuitMessages")
+                   || this.plugin.settings.getBoolean("MessageOptions.MessagesOnJoinQuit.HideRealJoinQuitMessages")) {
+-                  var3.setJoinMessage(null);
+-                  Broadcast.announceSilentJoin(var4, this.plugin);
++                  joinEvent.setJoinMessage(null);
++                  Broadcast.announceSilentJoin(player, this.plugin);
+                }
+ 
+                try {
+-                  this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(var4, false);
+-               } catch (VersionNotSupportedException var7) {
++                  this.plugin.versionMgr.getSpigotUtils().setCollidesWithEntities(player, false);
++               } catch (Exception ignoredCollideException) {
+                }
+ 
+                if (this.plugin.settings.getBoolean("MessageOptions.RemindVanishedOnJoin")
+                   || this.plugin.settings.getBoolean("MessageOptions.MessagesOnJoinQuit.RemindVanishedOnJoin")) {
+-                  this.plugin.sendMessage(var4, "RemindingMessage", var4);
++                  this.plugin.sendMessage(player, "RemindingMessage", player);
+                }
+ 
+                if (this.plugin.actionbarMgr != null && this.plugin.settings.getBoolean("MessageOptions.DisplayActionBar")) {
+-                  this.plugin.actionbarMgr.addActionBar(var4);
++                  this.plugin.actionbarMgr.addActionBar(player);
+                }
+ 
+-               if (!this.plugin.loginListener.dontChangeGameMode.remove(var4.getUniqueId())) {
+-                  this.adjustGameMode(var4);
++               if (!this.plugin.loginListener.dontChangeGameMode.remove(player.getUniqueId())) {
++                  this.adjustGameMode(player);
+                }
+ 
+                if (this.plugin.settings.getBoolean("SurvivalFriendlyFeatures.Fly.Enable")) {
+-                  var4.setAllowFlight(true);
++                  player.setAllowFlight(true);
+                }
+ 
+                if (this.plugin.settings.getBoolean("InvisibilityFeatures.SetSleepingIgnored")) {
+-                  var4.setSleepingIgnored(true);
++                  player.setSleepingIgnored(true);
+                }
+ 
+-               (new BukkitRunnable() {
+-                  public void run() {
+-                     JoinListener.this.plugin.scoreboardMgr.getScoreboard(var4);
+-                     JoinListener.this.plugin.teamMgr.setCantPush(var4);
+-                  }
+-               }).runTaskLater(this.plugin, 5L);
++               player.getScheduler().runDelayed(
++                  this.plugin,
++                  task -> {
++                     JoinListener.this.plugin.scoreboardMgr.getScoreboard(player);
++                     JoinListener.this.plugin.teamMgr.setCantPush(player);
++                  },
++                  null,
++                  5L
++               );
+             }
+ 
+             long var10 = System.currentTimeMillis();
+             if (var10 - this.lastPlayerCountRefresh >= 1000L) {
+                this.lastPlayerCountRefresh = var10;
+-               Bukkit.getScheduler().runTaskAsynchronously(this.plugin, () -> this.plugin.getPlaceholderMgr().refreshServerPlayerCountByVanishLevelMap());
++               Bukkit.getAsyncScheduler().runNow(this.plugin, task -> this.plugin.getPlaceholderMgr().refreshServerPlayerCountByVanishLevelMap());
+             }
+          }
+       } catch (Exception var8) {
+@@ -90,25 +92,28 @@
+       }
+    }
+ 
+-   private void adjustGameMode(final Player var1) {
++   private void adjustGameMode(final Player player) {
+       if (this.plugin.settings.getBoolean("SurvivalFriendlyFeatures.GameMode.ReApplyGameModeChangeOnJoin")) {
+-         final String var2;
+-         if (this.plugin.settings.get("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + var1.getWorld().getName()) != null) {
+-            var2 = this.plugin.settings.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + var1.getWorld().getName());
++         final String gameModeName;
++         if (this.plugin.settings.get("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + player.getWorld().getName()) != null) {
++            gameModeName = this.plugin.settings.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish." + player.getWorld().getName());
+          } else {
+-            var2 = this.plugin.settings.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish.Default");
++            gameModeName = this.plugin.settings.getString("SurvivalFriendlyFeatures.GameMode.ChangeToOnVanish.Default");
+          }
+ 
+-         boolean var3 = !this.plugin.settings.getBoolean("SurvivalFriendlyFeatures.GameMode.RequirePermission", false) || var1.hasPermission("pv.gamemode");
+-         if (var2 != null && var3 && !var2.equalsIgnoreCase("KEEP")) {
+-            (new BukkitRunnable() {
+-               public void run() {
++         boolean canChangeGameMode = !this.plugin.settings.getBoolean("SurvivalFriendlyFeatures.GameMode.RequirePermission", false) || player.hasPermission("pv.gamemode");
++         if (gameModeName != null && canChangeGameMode && !gameModeName.equalsIgnoreCase("KEEP")) {
++            player.getScheduler().runDelayed(
++               this.plugin,
++               task -> {
+                   try {
+-                     var1.setGameMode(GameMode.valueOf(var2));
+-                  } catch (IllegalArgumentException | NullPointerException var2x) {
++                     player.setGameMode(GameMode.valueOf(gameModeName));
++                  } catch (IllegalArgumentException | NullPointerException ignoredGameMode) {
+                   }
+-               }
+-            }).runTaskLater(this.plugin, 1L);
++               },
++               null,
++               1L
++            );
+          }
+       }
+    }

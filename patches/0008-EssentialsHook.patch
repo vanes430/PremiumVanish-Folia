@@ -1,0 +1,142 @@
+Subject: EssentialsHook: forced-invisibility task to GlobalRegionScheduler
+
+Essentials is installed on this server, so this hook is live: its BukkitRunnable timer (initial delay 0) throws on Folia. The forced-invisibility sync now runs on Bukkit.getGlobalRegionScheduler().runAtFixedRate (initial delay 1 tick, immediate first run preserved), stored in forcedInvisibilityTask with null-safe cancels; the AFK-unhide delay in onCommand moves to the player's entity scheduler. MIGRATE: sync timer/delay.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/hooks/EssentialsHook.java b/de/myzelyam/premiumvanish/bukkit/hooks/EssentialsHook.java
+--- a/de/myzelyam/premiumvanish/bukkit/hooks/EssentialsHook.java
++++ b/de/myzelyam/premiumvanish/bukkit/hooks/EssentialsHook.java
+@@ -11,55 +11,59 @@
+ import java.util.Set;
+ import java.util.UUID;
+ import org.bukkit.Bukkit;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventHandler;
+ import org.bukkit.event.EventPriority;
+ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+ import org.bukkit.event.player.PlayerJoinEvent;
+ import org.bukkit.plugin.Plugin;
+-import org.bukkit.scheduler.BukkitRunnable;
+-import org.bukkit.scheduler.BukkitTask;
+ 
+ public class EssentialsHook extends PluginHook {
+    private final Set<UUID> preVanishHiddenPlayers = new HashSet<>();
+    private Essentials essentials;
+-   private BukkitRunnable forcedInvisibilityRunnable = new BukkitRunnable() {
+-      public void run() {
+-         try {
+-            if (!Bukkit.getPluginManager().isPluginEnabled("Essentials")) {
+-               return;
+-            }
++   private ScheduledTask forcedInvisibilityTask;
+ 
+-            for (UUID var2 : EssentialsHook.this.premiumVanish.vanishStateMgr.getOnlineVanishedPlayers()) {
+-               Player var3 = Bukkit.getPlayer(var2);
+-               User var4 = EssentialsHook.this.essentials.getUser(var3);
+-               if (var4 != null && !var4.isHidden() && !EssentialsHook.this.premiumVanish.visibilityChanger.getHider().getShowInTab(var3)) {
+-                  var4.setHidden(true);
+-               }
++   public EssentialsHook(PremiumVanish plugin) {
++      super(plugin);
++   }
++
++   private void runForcedInvisibility() {
++      try {
++         if (!Bukkit.getPluginManager().isPluginEnabled("Essentials")) {
++            return;
++         }
++
++         for (UUID vanishedId : this.premiumVanish.vanishStateMgr.getOnlineVanishedPlayers()) {
++            Player vanishedPlayer = Bukkit.getPlayer(vanishedId);
++            User essentialsUser = this.essentials.getUser(vanishedPlayer);
++            if (essentialsUser != null && !essentialsUser.isHidden() && !this.premiumVanish.visibilityChanger.getHider().getShowInTab(vanishedPlayer)) {
++               essentialsUser.setHidden(true);
+             }
+-         } catch (Exception var5) {
+-            this.cancel();
+-            EssentialsHook.this.premiumVanish.logException(var5);
+          }
++      } catch (Exception ex) {
++         if (this.forcedInvisibilityTask != null) {
++            this.forcedInvisibilityTask.cancel();
++         }
++         this.premiumVanish.logException(ex);
+       }
+-   };
+-   private BukkitTask forcedInvisibilityTask;
+-
+-   public EssentialsHook(PremiumVanish var1) {
+-      super(var1);
+    }
+ 
+    @Override
+    public void onPluginEnable(Plugin var1) {
+       this.essentials = (Essentials)var1;
+-      this.forcedInvisibilityTask = this.forcedInvisibilityRunnable.runTaskTimer(this.premiumVanish, 0L, 100L);
+-      this.forcedInvisibilityRunnable.run();
++      this.forcedInvisibilityTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(
++         this.premiumVanish, task -> this.runForcedInvisibility(), 1L, 100L
++      );
++      this.runForcedInvisibility();
+    }
+ 
+    @Override
+    public void onPluginDisable(Plugin var1) {
+       this.essentials = null;
+-      this.forcedInvisibilityTask.cancel();
++      if (this.forcedInvisibilityTask != null) {
++         this.forcedInvisibilityTask.cancel();
++      }
+    }
+ 
+    @EventHandler(priority = EventPriority.LOW)
+@@ -100,27 +104,32 @@
+    }
+ 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+-   public void onCommand(PlayerCommandPreprocessEvent var1) {
+-      if (CommandAction.VANISH_SELF.checkPermission(var1.getPlayer(), this.premiumVanish)) {
+-         if (!this.premiumVanish.vanishStateMgr.isOnlineVanished(var1.getPlayer().getUniqueId())) {
+-            String var2 = var1.getMessage().toLowerCase(Locale.ENGLISH).split(" ")[0].replace("/", "").toLowerCase(Locale.ENGLISH);
+-            if (var2.contains(":") && var2.split(":").length > 1) {
+-               var2 = var2.split(":")[1];
++   public void onCommand(PlayerCommandPreprocessEvent event) {
++      if (CommandAction.VANISH_SELF.checkPermission(event.getPlayer(), this.premiumVanish)) {
++         if (!this.premiumVanish.vanishStateMgr.isOnlineVanished(event.getPlayer().getUniqueId())) {
++            String commandName = event.getMessage().toLowerCase(Locale.ENGLISH).split(" ")[0].replace("/", "").toLowerCase(Locale.ENGLISH);
++            if (commandName.contains(":") && commandName.split(":").length > 1) {
++               commandName = commandName.split(":")[1];
+             }
+ 
+-            if (this.premiumVanish.command.getAliases().contains(var2) || this.premiumVanish.command.getName().equals(var2)) {
+-               User var3 = this.essentials.getUser(var1.getPlayer());
+-               if (var3 == null || !var3.isAfk()) {
++            if (this.premiumVanish.command.getAliases().contains(commandName) || this.premiumVanish.command.getName().equals(commandName)) {
++               User essentialsUser = this.essentials.getUser(event.getPlayer());
++               if (essentialsUser == null || !essentialsUser.isAfk()) {
+                   return;
+                }
+ 
+-               var3.setHidden(true);
+-               this.preVanishHiddenPlayers.add(var1.getPlayer().getUniqueId());
+-               this.premiumVanish.getServer().getScheduler().runTaskLater(this.premiumVanish, () -> {
+-                  if (this.preVanishHiddenPlayers.remove(var1.getPlayer().getUniqueId())) {
+-                     var3.setHidden(false);
+-                  }
+-               }, 1L);
++               essentialsUser.setHidden(true);
++               this.preVanishHiddenPlayers.add(event.getPlayer().getUniqueId());
++               event.getPlayer().getScheduler().runDelayed(
++                  this.premiumVanish,
++                  task -> {
++                     if (this.preVanishHiddenPlayers.remove(event.getPlayer().getUniqueId())) {
++                        essentialsUser.setHidden(false);
++                     }
++                  },
++                  null,
++                  1L
++               );
+             }
+          }
+       }

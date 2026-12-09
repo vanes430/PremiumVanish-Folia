@@ -1,0 +1,3 @@
+# Removed classes: source paths whose compiled classes are EXCLUDED from the final jar entirely.
+# build-info.sh mode "removed-files" feeds build.gradle.kts Layer-1 exclusions.
+# (none yet)

@@ -1,0 +1,44 @@
+Subject: VersionChecker: gist check timer to AsyncScheduler
+
+The repeating gist version check used BukkitRunnable.runTaskTimerAsynchronously (throws on Folia). It now runs on Bukkit.getAsyncScheduler().runAtFixedRate (4800 ticks = 240000 ms); body preserved verbatim. MIGRATE: async timer.
+
+---
+diff --git a/de/myzelyam/premiumvanish/bukkit/net/VersionChecker.java b/de/myzelyam/premiumvanish/bukkit/net/VersionChecker.java
+--- a/de/myzelyam/premiumvanish/bukkit/net/VersionChecker.java
++++ b/de/myzelyam/premiumvanish/bukkit/net/VersionChecker.java
+@@ -1,12 +1,14 @@
+ package de.myzelyam.premiumvanish.bukkit.net;
+ 
++import org.bukkit.Bukkit;
++
+ import de.myzelyam.premiumvanish.bukkit.PremiumVanish;
+ import java.io.BufferedReader;
+ import java.io.InputStreamReader;
+ import java.net.URL;
+ import java.net.URLConnection;
+ import java.nio.charset.Charset;
+-import org.bukkit.scheduler.BukkitRunnable;
++import java.util.concurrent.TimeUnit;
+ 
+ public class VersionChecker {
+    private static final String VERSION_URL = "https://gist.githubusercontent.com/LeonMangler/10dedd1bb125334c7b10615c613d726b/raw";
+@@ -19,8 +21,7 @@
+    }
+ 
+    private void checkVersion() {
+-      (new BukkitRunnable() {
+-         public void run() {
++      Bukkit.getAsyncScheduler().runAtFixedRate(this.plugin, task -> {
+             try {
+                URLConnection var1 = new URL("https://gist.githubusercontent.com/LeonMangler/10dedd1bb125334c7b10615c613d726b/raw").openConnection();
+                var1.setConnectTimeout(20000);
+@@ -68,8 +69,7 @@
+                var2.close();
+             } catch (Exception | NoClassDefFoundError var11) {
+             }
+-         }
+-      }).runTaskTimerAsynchronously(this.plugin, 0L, 4800L);
++      }, 50L, 240000L, TimeUnit.MILLISECONDS);
+    }
+ 
+    public boolean isUpToDate() {
